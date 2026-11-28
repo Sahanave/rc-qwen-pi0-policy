@@ -52,7 +52,7 @@ class DualSystemPolicy(_BasePolicy):
         self.config: PipelineConfig = (
             config if isinstance(config, PipelineConfig) else load_config(config)
         )
-        self.planner: BasePlanner = build_planner(self.config)
+        self.planner = None if self.config.planner.disabled else build_planner(self.config)
         self.actor: BaseActor = build_actor(self.config)
         self.telemetry = TelemetryLogger(self.config.logging, commit_fn=commit_fn)
 
@@ -63,7 +63,8 @@ class DualSystemPolicy(_BasePolicy):
         self._memo: tuple[Any, Any, dict[str, Any]] | None = None
 
     def load(self) -> None:
-        self.planner.load()
+        if self.planner is not None:
+            self.planner.load()
         self.actor.load()
 
     def _reset_episode(self, episode_id: str) -> None:
@@ -72,7 +73,8 @@ class DualSystemPolicy(_BasePolicy):
         self._last_plan = None
         self._last_gripper_closed = None
         self._memo = None
-        self.planner.reset()
+        if self.planner is not None:
+            self.planner.reset()
         self.actor.reset()
         self.telemetry.reset_episode(episode_id)
 
@@ -99,16 +101,17 @@ class DualSystemPolicy(_BasePolicy):
         if episode_id != self._episode_id or step == 0:
             self._reset_episode(episode_id)
 
+        uses_planner_views = self.planner is not None and self.config.planner.type != "noop"
         obs_spec = validate_observation(
             obs,
-            required_views=self.config.planner.views if self.config.planner.type != "noop" else tuple(self.config.actor.camera_keys.keys()),
-            require_goal_views=self.config.planner.goal_views if (self.config.planner.type != "noop" and self.config.planner.use_goal_views) else (),
+            required_views=self.config.planner.views if uses_planner_views else tuple(self.config.actor.camera_keys),
+            require_goal_views=self.config.planner.goal_views if uses_planner_views and self.config.planner.use_goal_views else (),
         )
 
         t_act_start = time.perf_counter()
         sync_cuda = self.config.logging.sync_cuda_for_timing
 
-        if self._should_replan(obs):
+        if self.planner is not None and self._should_replan(obs):
             p_timer = CallTimer(sync_cuda=sync_cuda)
             p_timer.start()
             p_timer.mark_inference_start()
@@ -135,8 +138,11 @@ class DualSystemPolicy(_BasePolicy):
                 },
             )
 
-        assert self._last_plan is not None
-        sub_instruction = self._last_plan.actor_instruction
+        if self.planner is None:
+            sub_instruction = obs["instruction"]
+        else:
+            assert self._last_plan is not None
+            sub_instruction = self._last_plan.actor_instruction
 
         a_timer = CallTimer(sync_cuda=sync_cuda)
         a_timer.start()

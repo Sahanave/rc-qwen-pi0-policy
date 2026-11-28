@@ -30,6 +30,7 @@ class PlannerConfig:
     temperature: float = 0.0
     device: str = "auto"
     min_replan_interval_chunks: int = 1
+    disabled: bool = False
 
     def resolve_prompt(self, base_dir: Path | None = None) -> str:
         if self.system_prompt:
@@ -107,6 +108,8 @@ def load_config(path: str | Path | None = None) -> PipelineConfig:
     logging_cfg = _merge_dataclass(LoggingConfig, raw.get("logging"))
 
     # Optional environment overrides for quick sweeps or offline judged runs.
+    if os.environ.get("RC_DISABLE_PLANNER") == "1":
+        planner.disabled = True
     if os.environ.get("RC_PLANNER_MODEL_PATH"):
         planner.model_path = os.environ["RC_PLANNER_MODEL_PATH"]
     if os.environ.get("RC_ACTOR_MODEL_PATH"):
