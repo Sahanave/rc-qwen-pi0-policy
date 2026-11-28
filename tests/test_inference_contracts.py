@@ -1,5 +1,6 @@
 import os
 import sys
+from contextlib import nullcontext
 from types import SimpleNamespace
 
 import numpy as np
@@ -8,6 +9,7 @@ import pytest
 from inference.config import ActorConfig, PipelineConfig, PlannerConfig
 from inference.interfaces import ACTOR_REGISTRY, HOME_Q, PLANNER_REGISTRY, PlanResult, SystemOne, SystemTwo
 from inference.pipeline import build_planner
+from inference.planners import qwen_vl
 
 
 class Stat:
@@ -128,21 +130,42 @@ def test_registered_planner_contract(kind, monkeypatch):
     with pytest.raises(RuntimeError, match="load"):
         planner.act({"instruction": "move"})
     if kind == "qwen_vl":
+        class Batch(dict):
+            def to(self, device):
+                assert device == "cpu"
+                return self
+
+        def format_prompt(messages, **kwargs):
+            assert "Task instruction: move" in messages[-1]["content"][-1]["text"]
+            return "formatted prompt"
+
+        class Processor:
+            apply_chat_template = staticmethod(format_prompt)
+            batch_decode = staticmethod(lambda *args, **kwargs: ['{"actor_instruction":"pick up the bolt"}'])
+
+            def __call__(self, *, text, **kwargs):
+                assert text == ["formatted prompt"]
+                return Batch(input_ids=np.array([[1, 2]]))
+
         def local_loader(path, *, local_files_only, **kwargs):
             assert path == "/local"
             assert local_files_only
-            model = SimpleNamespace(eval=lambda: None)
+            model = SimpleNamespace(eval=lambda: None, generate=lambda **kwargs: np.array([[1, 2, 3]]))
             model.to = lambda device: model
             return model
 
         stub = SimpleNamespace(from_pretrained=local_loader)
-        monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(float32="float32"))
+        monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(float32="float32", inference_mode=nullcontext))
         monkeypatch.setitem(sys.modules, "transformers", SimpleNamespace(
-            AutoModelForImageTextToText=stub, AutoProcessor=stub,
+            AutoModelForImageTextToText=stub,
+            AutoProcessor=SimpleNamespace(from_pretrained=lambda *a, **kw: Processor()),
         ))
+        monkeypatch.setattr(qwen_vl, "validate_planner_inputs", lambda *a, **kw: {})
     monkeypatch.setenv("HF_HUB_OFFLINE", "0")
     planner.load()
     assert os.environ["HF_HUB_OFFLINE"] == "0"
-    if kind == "noop":
-        plan = planner.act({"instruction": "move"})
-        assert isinstance(plan, PlanResult) and plan.actor_instruction == "move"
+    observation = {"instruction": "move"}
+    plan = planner.act(observation)
+    assert isinstance(plan, PlanResult)
+    assert plan.actor_instruction == ("pick up the bolt" if kind == "qwen_vl" else "move")
+    assert planner.plan(observation, None) == plan

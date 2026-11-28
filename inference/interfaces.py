@@ -189,6 +189,9 @@ class SystemTwo(ABC):
             raise RuntimeError(f"{type(self).__name__}.load() must be called before act()")
         return self._act(obs, prev_plan)
 
+    def plan(self, obs: dict[str, Any], prev_plan: PlanResult | None) -> PlanResult:
+        return self.act(obs, prev_plan)
+
     @abstractmethod
     def _act(self, obs: dict[str, Any], prev_plan: PlanResult | None) -> PlanResult: ...
 
@@ -271,6 +274,9 @@ class SystemOne(ABC):
             clamped_joints += clamped
         return ActorResult(actions=actions, raw_actions=raw, clamped_joints=clamped_joints)
 
+
+BaseActor = SystemOne
+BasePlanner = SystemTwo
 
 PLANNER_REGISTRY: dict[str, type[SystemTwo]] = {}
 ACTOR_REGISTRY: dict[str, type[SystemOne]] = {}
