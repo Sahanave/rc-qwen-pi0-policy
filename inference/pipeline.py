@@ -79,6 +79,8 @@ class DualSystemPolicy(_BasePolicy):
     def _should_replan(self, obs: dict[str, Any]) -> bool:
         if self._last_plan is None or int(obs.get("step", 0)) == 0:
             return True
+        if self._chunks_since_plan < self.config.planner.min_replan_interval_chunks:
+            return False
         if self._last_plan.current_step_status in ("done", "retry"):
             return True
         if self._chunks_since_plan >= max(1, self.config.planner.replan_every_chunks):

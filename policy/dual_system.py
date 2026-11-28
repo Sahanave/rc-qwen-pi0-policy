@@ -31,6 +31,8 @@ class DualSystemSubmissionPolicy(Policy):
         cfg = load_config()
         cfg.planner.model_path = str(weights_root / "qwen")
         cfg.actor.model_path = str(weights_root / "pi0")
+        cfg.planner.min_replan_interval_chunks = 8
+        cfg.planner.replan_every_chunks = 12
         cfg.logging.enabled = False
 
         self._inner = DualSystemPolicy(config=cfg)

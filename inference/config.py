@@ -29,6 +29,7 @@ class PlannerConfig:
     max_new_tokens: int = 256
     temperature: float = 0.0
     device: str = "auto"
+    min_replan_interval_chunks: int = 1
 
     def resolve_prompt(self, base_dir: Path | None = None) -> str:
         if self.system_prompt:
