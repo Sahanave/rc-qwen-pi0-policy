@@ -5,12 +5,13 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 
 TRAINING_IDEAS_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG_PATH = TRAINING_IDEAS_ROOT / "configs" / "pipeline.yaml"
+ActionFormat = Literal["absolute", "delta"]
 
 
 @dataclass
@@ -49,22 +50,44 @@ class ActorConfig:
     dtype: str = "bfloat16"
     chunk_size: int = 16
     num_denoising_steps: int = 10
-    action_mode: str = "abs_to_delta"  # "abs_to_delta" | "delta_direct"
+    action_mode: str | None = None
     max_joint_delta: float = 0.05
-    camera_keys: dict[str, str] = field(
-        default_factory=lambda: {
-            "wrist": "observation.images.wrist",
-            "left": "observation.images.left",
-            "right": "observation.images.right",
-        }
-    )
+    camera_keys: dict[str, str] | None = None
     device: str = "auto"
+    action_format: ActionFormat | None = None
 
     def __post_init__(self) -> None:
         if not 1 <= self.chunk_size <= 16:
             raise ValueError(f"actor.chunk_size must be in 1..16 (schema v3), got {self.chunk_size}")
-        if self.action_mode not in ("abs_to_delta", "delta_direct"):
+        if self.action_mode not in (None, "abs_to_delta", "delta_direct"):
             raise ValueError(f"unsupported actor.action_mode: {self.action_mode!r}")
+        if self.action_format not in (None, "absolute", "delta"):
+            raise ValueError(f"unsupported actor.action_format: {self.action_format!r}")
+        if self.action_mode and self.action_format and self.action_format != self.legacy_action_format:
+            raise ValueError("actor.action_format and actor.action_mode disagree")
+        if self.camera_keys is None:
+            self.camera_keys = {
+                "lerobot_pi0": {
+                    "left": "observation.images.base_0_rgb",
+                    "wrist": "observation.images.left_wrist_0_rgb",
+                    "right": "observation.images.right_wrist_0_rgb",
+                },
+                "lerobot_smolvla": {
+                    view: f"observation.images.{view}" for view in ("wrist", "left", "right")
+                },
+            }.get(self.type, {})
+
+    @property
+    def legacy_action_format(self) -> ActionFormat:
+        return "delta" if self.action_mode == "delta_direct" else "absolute"
+
+    @property
+    def resolved_action_format(self) -> ActionFormat:
+        if self.action_format is not None:
+            return self.action_format
+        if self.action_mode is not None:
+            return self.legacy_action_format
+        return "delta" if self.type == "mock" else "absolute"
 
 
 @dataclass

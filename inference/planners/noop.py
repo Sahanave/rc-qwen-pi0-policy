@@ -4,15 +4,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..interfaces import BasePlanner, PlanResult, register_planner
+from ..interfaces import SystemTwo, PlanResult, register_planner
 
 
 @register_planner("noop")
-class NoopPlanner(BasePlanner):
-    def load(self) -> None:
-        return None
-
-    def plan(self, obs: dict[str, Any], prev_plan: PlanResult | None) -> PlanResult:
+class NoopPlanner(SystemTwo):
+    def _act(self, obs: dict[str, Any], prev_plan: PlanResult | None) -> PlanResult:
         instruction = str(obs.get("instruction", ""))
         return PlanResult(
             actor_instruction=instruction,

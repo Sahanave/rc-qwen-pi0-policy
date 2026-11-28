@@ -1,9 +1,4 @@
-"""Judged-runtime Policy wrapper loading /weights/qwen and /weights/pi0 completely offline.
-
-When preparing the submission GitHub repo, copy `training-ideas/submission/manifest.json`,
-`training-ideas/submission/policy/`, `training-ideas/configs/`, and `training-ideas/inference/`
-into the repo root (alongside `starter/scripts/` and `starter/rc_sdk/`).
-"""
+"""Judged-runtime policy entry point using models mounted at /weights."""
 
 from __future__ import annotations
 

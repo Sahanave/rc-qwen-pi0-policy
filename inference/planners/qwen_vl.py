@@ -3,16 +3,15 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 from typing import Any
 
 from ..interfaces import (
-    BasePlanner,
+    ModelLoadConfig,
     PlanResult,
+    SystemTwo,
     decode_jpeg_pil,
     register_planner,
-    resolve_device,
     resolve_torch_dtype,
 )
 from ..validation import validate_planner_inputs
@@ -67,30 +66,29 @@ def parse_planner_json(raw_text: str, fallback_instruction: str) -> PlanResult:
 
 
 @register_planner("qwen_vl")
-class QwenVLPlanner(BasePlanner):
+class QwenVLPlanner(SystemTwo):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.processor: Any = None
         self.model: Any = None
         self.device: str = "cpu"
 
-    def load(self) -> None:
+    def _load(self, model: ModelLoadConfig) -> None:
         import torch
         from transformers import AutoModelForImageTextToText, AutoProcessor
 
-        self.device = resolve_device(self.config.device)
-        dtype = resolve_torch_dtype(self.config.dtype) if self.device == "cuda" else torch.float32
-        offline = os.environ.get("HF_HUB_OFFLINE", "0") == "1"
+        self.device = model.device
+        dtype = resolve_torch_dtype(model.dtype) if self.device == "cuda" else torch.float32
 
         self.processor = AutoProcessor.from_pretrained(
-            self.config.model_path,
-            local_files_only=offline,
+            model.model_path,
+            local_files_only=True,
         )
         self.model = AutoModelForImageTextToText.from_pretrained(
-            self.config.model_path,
+            model.model_path,
             dtype=dtype,
             attn_implementation=self.config.attn_implementation,
-            local_files_only=offline,
+            local_files_only=True,
         ).to(self.device)
         self.model.eval()
 
@@ -110,11 +108,8 @@ class QwenVLPlanner(BasePlanner):
                     labels.append(f"goal_{view}")
         return images, labels
 
-    def plan(self, obs: dict[str, Any], prev_plan: PlanResult | None) -> PlanResult:
+    def _act(self, obs: dict[str, Any], prev_plan: PlanResult | None) -> PlanResult:
         import torch
-
-        if self.model is None or self.processor is None:
-            raise RuntimeError("QwenVLPlanner.load() must be called before plan()")
 
         images, labels = self._build_images_and_labels(obs)
         prev_json = json.dumps(prev_plan.to_dict()) if prev_plan is not None else "null"

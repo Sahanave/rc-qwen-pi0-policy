@@ -26,9 +26,9 @@ actor:
   action_mode: abs_to_delta             # abs_to_delta (LeRobot absolute joint targets -> deltas) | delta_direct
   max_joint_delta: 0.05                 # UR12e safety clamp per 50 ms step (KSI-022)
   camera_keys:
-    wrist: observation.images.wrist
-    left: observation.images.left
-    right: observation.images.right
+    left: observation.images.base_0_rgb
+    wrist: observation.images.left_wrist_0_rgb
+    right: observation.images.right_wrist_0_rgb
   device: auto                          # auto | cuda | cpu
 
 logging:

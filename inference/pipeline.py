@@ -1,4 +1,4 @@
-"""Config-driven DualSystemPolicy wiring BasePlanner + BaseActor + TelemetryLogger."""
+"""Config-driven DualSystemPolicy wiring SystemTwo + SystemOne + TelemetryLogger."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from typing import Any, Callable
 from . import actors as _actors  # noqa: F401
 from . import planners as _planners  # noqa: F401
 from .config import PipelineConfig, load_config
-from .interfaces import ACTOR_REGISTRY, PLANNER_REGISTRY, BaseActor, BasePlanner, PlanResult
+from .interfaces import ACTOR_REGISTRY, PLANNER_REGISTRY, PlanResult, SystemOne, SystemTwo
 from .telemetry import CallTimer, TelemetryLogger
 from .validation import validate_observation
 
@@ -22,7 +22,7 @@ except ImportError:  # allows standalone use outside rc_sdk checkout
         def act(self, obs: dict[str, Any]) -> dict[str, Any]: ...
 
 
-def build_planner(config: PipelineConfig) -> BasePlanner:
+def build_planner(config: PipelineConfig) -> SystemTwo:
     cls = PLANNER_REGISTRY.get(config.planner.type)
     if cls is None:
         raise ValueError(
@@ -32,7 +32,7 @@ def build_planner(config: PipelineConfig) -> BasePlanner:
     return cls(config.planner, prompt)
 
 
-def build_actor(config: PipelineConfig) -> BaseActor:
+def build_actor(config: PipelineConfig) -> SystemOne:
     cls = ACTOR_REGISTRY.get(config.actor.type)
     if cls is None:
         raise ValueError(
@@ -53,7 +53,7 @@ class DualSystemPolicy(_BasePolicy):
             config if isinstance(config, PipelineConfig) else load_config(config)
         )
         self.planner = None if self.config.planner.disabled else build_planner(self.config)
-        self.actor: BaseActor = build_actor(self.config)
+        self.actor: SystemOne = build_actor(self.config)
         self.telemetry = TelemetryLogger(self.config.logging, commit_fn=commit_fn)
 
         self._episode_id: str | None = None
@@ -115,7 +115,7 @@ class DualSystemPolicy(_BasePolicy):
             p_timer = CallTimer(sync_cuda=sync_cuda)
             p_timer.start()
             p_timer.mark_inference_start()
-            plan_res = self.planner.plan(obs, self._last_plan)
+            plan_res = self.planner.act(obs, self._last_plan)
             p_timer.mark_inference_end()
             p_latency = p_timer.stop()
 
@@ -147,7 +147,7 @@ class DualSystemPolicy(_BasePolicy):
         a_timer = CallTimer(sync_cuda=sync_cuda)
         a_timer.start()
         a_timer.mark_inference_start()
-        actor_res = self.actor.predict_chunk(obs, sub_instruction)
+        actor_res = self.actor.act(obs, sub_instruction)
         a_timer.mark_inference_end()
         a_latency = a_timer.stop()
 

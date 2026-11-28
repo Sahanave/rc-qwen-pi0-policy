@@ -5,9 +5,14 @@ from __future__ import annotations
 import base64
 import io
 import math
+import os
+import warnings
 from abc import ABC, abstractmethod
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Any
+from pathlib import Path
+from typing import Any, final
 
 from PIL import Image
 
@@ -59,6 +64,28 @@ class ActorResult:
     actions: list[dict[str, Any]]  # list of schema v3 joint_delta dicts (len 1..16)
     raw_actions: list[list[float]] = field(default_factory=list)
     clamped_joints: int = 0
+
+
+@dataclass(frozen=True)
+class ModelLoadConfig:
+    model_path: str
+    device: str
+    dtype: str
+
+
+@contextmanager
+def offline_loading() -> Iterator[None]:
+    keys = ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE")
+    previous = {key: os.environ.get(key) for key in keys}
+    os.environ.update(dict.fromkeys(keys, "1"))
+    try:
+        yield
+    finally:
+        for key, value in previous.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
 
 
 class TargetTracker:
@@ -137,42 +164,120 @@ def resolve_torch_dtype(dtype_name: str) -> Any:
     return mapping[dtype_name]
 
 
-class BasePlanner(ABC):
+class SystemTwo(ABC):
+    """Optional planner that turns a policy observation into an actor instruction."""
+
     def __init__(self, config: PlannerConfig, system_prompt: str) -> None:
         self.config = config
         self.system_prompt = system_prompt
+        self._loaded = False
 
-    @abstractmethod
-    def load(self) -> None: ...
+    def load(self) -> None:
+        self._loaded = False
+        with offline_loading():
+            self._load(ModelLoadConfig(self.config.model_path, resolve_device(self.config.device), self.config.dtype))
+        self._loaded = True
+
+    def _load(self, model: ModelLoadConfig) -> None:
+        pass
 
     def reset(self) -> None:
         pass
 
+    def act(self, obs: dict[str, Any], prev_plan: PlanResult | None = None) -> PlanResult:
+        if not self._loaded:
+            raise RuntimeError(f"{type(self).__name__}.load() must be called before act()")
+        return self._act(obs, prev_plan)
+
     @abstractmethod
-    def plan(self, obs: dict[str, Any], prev_plan: PlanResult | None) -> PlanResult: ...
+    def _act(self, obs: dict[str, Any], prev_plan: PlanResult | None) -> PlanResult: ...
 
 
-class BaseActor(ABC):
+class SystemOne(ABC):
+    """Actor that converts model output rows into speed-limited robot actions."""
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        if any(name in cls.__dict__ for name in ("act", "load", "predict_chunk", "_to_schema_actions")):
+            raise TypeError("Actors must implement _load and _predict_rows, not override the actor interface")
+
     def __init__(self, config: ActorConfig) -> None:
+        from .actors.ur12e_limits import UR12eTargetTracker
+
         self.config = config
-        self.tracker = TargetTracker(max_joint_delta=config.max_joint_delta)
+        if not math.isfinite(config.max_joint_delta) or config.max_joint_delta <= 0:
+            raise ValueError("actor.max_joint_delta must be finite and positive")
+        self.tracker = UR12eTargetTracker(max_joint_delta=min(config.max_joint_delta, MAX_JOINT_DELTA))
+        self._loaded = False
+
+    @final
+    def load(self) -> None:
+        self._loaded = False
+        with offline_loading():
+            self._load(ModelLoadConfig(self.config.model_path, resolve_device(self.config.device), self.config.dtype))
+            self.validate()
+            self.reset()
+        self._loaded = True
 
     @abstractmethod
-    def load(self) -> None: ...
+    def _load(self, model: ModelLoadConfig) -> None: ...
+
+    def validate(self) -> None:
+        pass
+
+    def _validate_camera_keys(self, image_features: Mapping[str, Any]) -> None:
+        configured = self.config.camera_keys or {}
+        expected = set(image_features)
+        if (not expected or set(configured.values()) != expected or len(configured) != len(expected)
+                or not configured.keys() <= {"left", "right", "wrist"}):
+            raise ValueError(
+                "actor.camera_keys must map each checkpoint image feature exactly once: "
+                f"configured {configured!r}, checkpoint expects {sorted(expected)!r}"
+            )
+
+    @staticmethod
+    def _validate_checkpoint_path(source: str) -> None:
+        if not (Path(source) / "model.safetensors").is_file():
+            raise FileNotFoundError(f"Actor requires a local checkpoint with model.safetensors: {source}")
 
     def reset(self) -> None:
         self.tracker.reset()
 
     @abstractmethod
-    def predict_chunk(self, obs: dict[str, Any], sub_instruction: str) -> ActorResult: ...
+    def _predict_rows(self, obs: dict[str, Any], instruction: str) -> list[list[float]]: ...
+
+    @final
+    def act(self, obs: dict[str, Any], instruction: str) -> ActorResult:
+        if not self._loaded:
+            raise RuntimeError(f"{type(self).__name__}.load() must be called before act()")
+        return self._to_schema_actions(self._predict_rows(obs, instruction))
+
+    @final
+    def predict_chunk(self, obs: dict[str, Any], sub_instruction: str) -> ActorResult:
+        warnings.warn("predict_chunk() is deprecated; use act()", DeprecationWarning, stacklevel=2)
+        return self.act(obs, sub_instruction)
+
+    @final
+    def _to_schema_actions(self, rows: Sequence[Sequence[float]]) -> ActorResult:
+        if not 1 <= len(rows) <= self.config.chunk_size or any(len(row) != 7 for row in rows):
+            raise ValueError("Actor must return 1..chunk_size rows of six joint values and one gripper value")
+        raw = [[float(value) for value in row] for row in rows]
+        convert = (self.tracker.abs_target_to_delta if self.config.resolved_action_format == "absolute"
+                   else self.tracker.apply_delta)
+        actions, clamped_joints = [], 0
+        for row in raw:
+            action, clamped = convert(row[:6], row[6])
+            actions.append(action)
+            clamped_joints += clamped
+        return ActorResult(actions=actions, raw_actions=raw, clamped_joints=clamped_joints)
 
 
-PLANNER_REGISTRY: dict[str, type[BasePlanner]] = {}
-ACTOR_REGISTRY: dict[str, type[BaseActor]] = {}
+PLANNER_REGISTRY: dict[str, type[SystemTwo]] = {}
+ACTOR_REGISTRY: dict[str, type[SystemOne]] = {}
 
 
 def register_planner(name: str):
-    def _wrap(cls: type[BasePlanner]) -> type[BasePlanner]:
+    def _wrap(cls: type[SystemTwo]) -> type[SystemTwo]:
         PLANNER_REGISTRY[name] = cls
         return cls
 
@@ -180,7 +285,7 @@ def register_planner(name: str):
 
 
 def register_actor(name: str):
-    def _wrap(cls: type[BaseActor]) -> type[BaseActor]:
+    def _wrap(cls: type[SystemOne]) -> type[SystemOne]:
         ACTOR_REGISTRY[name] = cls
         return cls
 
