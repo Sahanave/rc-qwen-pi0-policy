@@ -39,6 +39,8 @@ def _normalize_action_rows(action: Any, max_rows: int) -> list[list[float]]:
 
 
 class LeRobotActor(SystemOne):
+    normalization_pairs = (("mean", "std"), ("min", "max"), ("q01", "q99"), ("q10", "q90"))
+
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.policy: Any = None
@@ -58,11 +60,14 @@ class LeRobotActor(SystemOne):
     def _load_policy(
         self, policy_type: Any, model: ModelLoadConfig, cfg: Any, overrides: dict[str, Any], **to: Any
     ) -> None:
-        from lerobot.policies.factory import make_pre_post_processors
-
         self.policy = policy_type.from_pretrained(
             model.model_path, config=cfg, strict=True, local_files_only=True
         ).to(device=self.device, **to).eval()
+        self._load_processors(model, overrides)
+
+    def _load_processors(self, model: ModelLoadConfig, overrides: dict[str, Any]) -> None:
+        from lerobot.policies.factory import make_pre_post_processors
+
         self.preprocess, self.postprocess = make_pre_post_processors(
             self.policy.config, pretrained_path=model.model_path, preprocessor_overrides=overrides,
         )
@@ -80,13 +85,12 @@ class LeRobotActor(SystemOne):
         self._validate_normalization(self.preprocess, "normalizer_processor", "observation.state", self._state_dim)
         self._validate_normalization(self.postprocess, "unnormalizer_processor", "action", 7)
 
-    @staticmethod
-    def _validate_normalization(pipeline: Any, registry_name: str, feature: str, size: int) -> None:
+    def _validate_normalization(self, pipeline: Any, registry_name: str, feature: str, size: int) -> None:
         for step in pipeline.steps:
             if getattr(step, "_registry_name", None) != registry_name:
                 continue
             state = step.state_dict()
-            for lower, upper in (("mean", "std"), ("min", "max"), ("q01", "q99"), ("q10", "q90")):
+            for lower, upper in self.normalization_pairs:
                 first, second = state.get(f"{feature}.{lower}"), state.get(f"{feature}.{upper}")
                 if first is None or second is None:
                     continue

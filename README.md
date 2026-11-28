@@ -1,18 +1,26 @@
-# Reality Check Policy — π₀ Actor
+# Reality Check Policy — π₀ and π₀.₅ Actors
 
 Submission policy repository for the Reality Check Hackathon (`schema_version: 3`, offline judged runtime `ghcr.io/lucasucal/rc-policy:v13`).
 
 - **Entry point:** `policy.dual_system:DualSystemSubmissionPolicy` (`manifest.json`)
-- **Weights repo:** `https://huggingface.co/Sahana16/rc-qwen-pi0-weights` (mounted read-only at `/weights` with subfolders `/weights/qwen`, `/weights/pi0`, `/weights/paligemma_tokenizer`)
+- **Weights repo:** `https://huggingface.co/Sahana16/rc-qwen-pi0-weights` (mounted read-only at `/weights` with subfolders `pi05/`, `pi0/`, `qwen/` and `paligemma_tokenizer/` in the π₀.₅ snapshot)
 
-The submission disables the Qwen planner by default and passes the task instruction directly to π₀.
-Use the [fine-tuned snapshot `56f6d870`](https://huggingface.co/Sahana16/rc-qwen-pi0-weights/tree/56f6d87016b380b3bbe654bb7c3e4521f1cf9fe5).
+The submission disables the Qwen planner by default and passes the task instruction directly to the actor.
 This repository contains the full inference pipeline; the judged runtime mounts the separate weights snapshot.
 
-- **SystemOne** (`inference/interfaces.py`) loads the actor and converts raw model rows to schema-v3 joint deltas with UR12e joint and tool speed limits. π₀ uses the checkpoint's precision and an explicit left/right/wrist camera map.
+- **SystemOne** (`inference/interfaces.py`) loads the actor and converts raw model rows to schema-v3 joint deltas with UR12e joint and tool speed limits. Both LeRobot actors use the checkpoint's precision and an explicit left/right/wrist camera map.
 - **SystemTwo** (`inference/interfaces.py`) is the optional planner; Qwen loads from the local snapshot and its `act()` returns the instruction for SystemOne.
 
-This repo supports the fine-tuned π₀ weights; it does not include or validate a π₀.₅ checkpoint.
+## Choosing the actor
+
+| Actor | `actor.type` in `configs/pipeline.yaml` | Weights folder | Hugging Face revision |
+| --- | --- | --- | --- |
+| π₀.₅ step 2,000 (default on this branch) | `lerobot_pi05` | `pi05/` | `08c0ab1ea8151d30c0045a68b1b7b3c88f6a9bca` |
+| π₀ (Submission 1) | `lerobot_pi0` | `pi0/` | `56f6d87016b380b3bbe654bb7c3e4521f1cf9fe5` |
+
+Set `actor.type` and commit that config to select the actor for a new GitHub ref. The wrapper chooses the
+folder from the actor type, not the Hugging Face revision; changing only the revision will not switch models.
+For the original π₀ code and weights pairing, use the exact [Submission 1 refs](#submission-1--fine-tuned-π-actor-only).
 
 ## Adding a new SystemOne (actor) or SystemTwo (planner)
 
@@ -34,11 +42,12 @@ dtype. Keep model-dependent imports inside the implementation so an unused model
    joint increments, both in radians. Replace the legacy `action_mode` field if changing the format.
    Map observation views explicitly in `actor.camera_keys`: keys are `left`, `right` and `wrist`; values
    are the checkpoint's image features. Map each expected feature exactly once. Do not guess by ordering.
-   Use the precision the checkpoint and runtime support: **π₀ preserves its checkpoint dtype**
-   (`float32` for the current export), not the actor YAML dtype. Other implementations should choose and
+   Use the precision the checkpoint and runtime support: **π₀ and π₀.₅ preserve their checkpoint dtype**
+   (rather than using the actor YAML dtype). Other implementations should choose and
    validate their own precision explicitly.
-3. Keep the [manifest entry point](manifest.json) intact. The wrapper uses `$RC_WEIGHTS_DIR/pi0` and
-   `$RC_WEIGHTS_DIR/qwen` for the actor and planner, respectively, regardless of YAML `model_path`.
+3. Keep the [manifest entry point](manifest.json) intact. The wrapper uses `$RC_WEIGHTS_DIR/pi05`
+   for `lerobot_pi05`, `$RC_WEIGHTS_DIR/pi0` otherwise, and `$RC_WEIGHTS_DIR/qwen` for the planner,
+   regardless of YAML `model_path`.
    A replacement can use the existing role folder in a new snapshot or deliberately update
    [the wrapper](policy/dual_system.py) if it needs a different layout.
 4. Add contract coverage using local or stubbed model loads. Run the tests and self-test; expect
@@ -54,7 +63,7 @@ python3 scripts/selftest.py --weights /path/to/downloaded-model-snapshot
 # In the participant bundle root, after starting the public engine per PRACTICE.md:
 runner/.venv/bin/python -m practice run --repo /path/to/rc-qwen-pi0-policy \
   --model https://huggingface.co/Sahana16/rc-qwen-pi0-weights \
-  --revision 56f6d87016b380b3bbe654bb7c3e4521f1cf9fe5 \
+  --revision 08c0ab1ea8151d30c0045a68b1b7b3c88f6a9bca \
   --tasks bolt_to_tray,bolt_and_nut_to_fixture --seeds 0-3 --judged
 ```
 
@@ -65,14 +74,14 @@ Substitute the new weights revision in the practice command when testing a new e
 
 ## Hugging Face weights expectations
 
-Use one **public, ungated** model repo, pinned to a full commit SHA. The current fine-tuned revision is
-[`56f6d87016b380b3bbe654bb7c3e4521f1cf9fe5`](https://huggingface.co/Sahana16/rc-qwen-pi0-weights/tree/56f6d87016b380b3bbe654bb7c3e4521f1cf9fe5).
+Use one **public, ungated** model repo, pinned to the full commit SHA for the actor selected above.
 The runner mounts its snapshot read-only at `/weights` (`RC_WEIGHTS_DIR`) with directories preserved.
 Files must be readable, and directories traversable, by UID/GID **10001:10001**. There is no network access
 or guaranteed cache at inference time. Load by local path; write only to `/scratch`.
 
 | Folder | What it must contain |
 | --- | --- |
+| `pi05/` | Native LeRobot π₀.₅ `config.json`, `model.safetensors`, both processor JSON recipes, their processor-step safetensors, and the local `tokenizer/` artifacts. The checkpoint uses seven-value observation/action features, absolute arm targets, and finite `q01`/`q99` statistics for state normalization and action inverse-normalization. |
 | `pi0/` | LeRobot `config.json`, `model.safetensors`, `policy_preprocessor.json` and `policy_postprocessor.json`, plus every referenced artifact. The current export includes `tokenizer/tokenizer.json`, `tokenizer/tokenizer_config.json` and the processor-step safetensors. Save finite, non-empty normalization statistics for `observation.state` and inverse-normalization statistics for `action` from training. This adapter validates 6 or 7 state values and 7 action values. |
 | `qwen/` | Required when SystemTwo uses Qwen: Transformers model config and all safetensor shards and their index, image processor and tokenizer configs, tokenizer vocabulary/assets, and the chat template used by the model. Qwen is not loaded in the default actor-only configuration. |
 | `paligemma_tokenizer/` and others | The current snapshot also ships the shared PaliGemma tokenizer; π₀ checks for `paligemma_tokenizer/` beside or inside its folder. Include any other tokenizer, base model, adapter or model assets the selected implementation loads, in their own directories. None may reference assets that have to be fetched at inference time. |

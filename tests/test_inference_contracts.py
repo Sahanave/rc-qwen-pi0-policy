@@ -1,15 +1,17 @@
 import os
 import sys
 from contextlib import nullcontext
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
-from inference.config import ActorConfig, PipelineConfig, PlannerConfig
+from inference.config import ActorConfig, PipelineConfig, PlannerConfig, load_config
 from inference.interfaces import ACTOR_REGISTRY, HOME_Q, PLANNER_REGISTRY, PlanResult, SystemOne, SystemTwo
 from inference.pipeline import build_planner
 from inference.planners import qwen_vl
+from policy import dual_system
 
 
 class Stat:
@@ -30,6 +32,9 @@ def stub_lerobot(monkeypatch, actor, fault=None):
     camera_keys = actor.config.camera_keys
     cfg = SimpleNamespace(
         dtype="float32",
+        type="pi05",
+        chunk_size=16,
+        use_relative_actions=fault == "relative",
         image_features=dict.fromkeys(camera_keys.values()) if fault != "camera" else {"wrong": None},
         input_features={"observation.state": SimpleNamespace(shape=(7,))},
         output_features={"action": SimpleNamespace(shape=(6 if fault == "action" else 7,))},
@@ -40,23 +45,38 @@ def stub_lerobot(monkeypatch, actor, fault=None):
         assert os.environ["HF_HUB_OFFLINE"] == os.environ["TRANSFORMERS_OFFLINE"] == "1"
         return cfg
 
-    def policy(path, *, config, strict, local_files_only):
-        assert path == actor.config.model_path and strict and local_files_only
+    def instance(config):
         assert config.device == "cpu"
-        if actor.config.type == "lerobot_pi0":
+        if actor.config.type in ("lerobot_pi0", "lerobot_pi05"):
             assert config.dtype == "float32"
         loaded = SimpleNamespace(config=config, reset=lambda: None)
         loaded.to = lambda **kwargs: loaded
         loaded.eval = lambda: loaded
         return loaded
 
+    def policy(path, *, config, strict, local_files_only):
+        assert path == actor.config.model_path and strict and local_files_only
+        return instance(config)
+
+    def load_model(loaded, path, *, strict):
+        assert loaded.config is cfg and strict
+        assert path == Path(actor.config.model_path) / "model.safetensors"
+        if fault == "weights":
+            raise RuntimeError("Missing key in strict load")
+
     def processor(registry, feature, missing=False):
-        state = {} if missing else {f"{feature}.mean": Stat([0] * 7), f"{feature}.std": Stat([1] * 7)}
+        quantiles = actor.config.type == "lerobot_pi05" and fault != "quantiles"
+        lower, upper = ("q01", "q99") if quantiles else ("mean", "std")
+        state = {} if missing else {f"{feature}.{lower}": Stat([0] * 7), f"{feature}.{upper}": Stat([1] * 7)}
         return SimpleNamespace(steps=[SimpleNamespace(_registry_name=registry, state_dict=lambda: state)])
 
     def processors(config, *, pretrained_path, preprocessor_overrides):
         assert pretrained_path == actor.config.model_path and config is cfg
         assert preprocessor_overrides["device_processor"]["device"] == "cpu"
+        if actor.config.type == "lerobot_pi05":
+            assert preprocessor_overrides["tokenizer_processor"]["tokenizer_name"] == str(
+                Path(pretrained_path) / "tokenizer"
+            )
         return (
             processor("normalizer_processor", "observation.state", missing=fault == "stats"),
             processor("unnormalizer_processor", "action"),
@@ -67,15 +87,21 @@ def stub_lerobot(monkeypatch, actor, fault=None):
         "lerobot.configs.policies": {"PreTrainedConfig": SimpleNamespace(from_pretrained=checkpoint)},
         "lerobot.policies.factory": {"make_pre_post_processors": processors},
         "lerobot.policies.pi0.modeling_pi0": {"PI0Policy": SimpleNamespace(from_pretrained=policy)},
+        "lerobot.policies.pi05.modeling_pi05": {"PI05Policy": instance},
         "lerobot.policies.smolvla.modeling_smolvla": {"SmolVLAPolicy": SimpleNamespace(from_pretrained=policy)},
+        "safetensors.torch": {"load_model": load_model},
     }.items():
         monkeypatch.setitem(sys.modules, name, SimpleNamespace(**values))
 
 
 @pytest.mark.parametrize("kind", sorted(ACTOR_REGISTRY))
 def test_registered_actor_load_act_and_legacy_alias(kind, tmp_path, monkeypatch):
-    cfg = ActorConfig(type=kind, model_path=str(tmp_path), device="cpu", dtype="bfloat16" if kind == "lerobot_pi0" else "float32",
+    cfg = ActorConfig(type=kind, model_path=str(tmp_path), device="cpu",
+                      dtype="bfloat16" if kind in ("lerobot_pi0", "lerobot_pi05") else "float32",
                       chunk_size=2, max_joint_delta=0.1)
+    if kind == "lerobot_pi05":
+        cfg.camera_keys = load_config().actor.camera_keys
+        (tmp_path / "tokenizer").mkdir()
     actor = ACTOR_REGISTRY[kind](cfg)
     obs = {"proprio": {"joint_pos": HOME_Q, "gripper": 0.7}}
     if kind != "mock":
@@ -111,6 +137,40 @@ def test_actor_rejects_invalid_checkpoint(fault, diagnostic, tmp_path, monkeypat
         actor.load()
     with pytest.raises(RuntimeError, match="load"):
         actor.act({}, "move")
+
+
+@pytest.mark.parametrize("fault, error, diagnostic", [
+    ("relative", ValueError, "absolute joint targets"),
+    ("quantiles", ValueError, "normalization statistics"),
+    ("tokenizer", FileNotFoundError, "local tokenizer"),
+    ("weights", RuntimeError, "Missing key in strict load"),
+])
+def test_pi05_rejects_invalid_checkpoint(fault, error, diagnostic, tmp_path, monkeypatch):
+    cfg = load_config().actor
+    cfg.model_path, cfg.device = str(tmp_path), "cpu"
+    actor = ACTOR_REGISTRY["lerobot_pi05"](cfg)
+    (tmp_path / "model.safetensors").touch()
+    if fault != "tokenizer":
+        (tmp_path / "tokenizer").mkdir()
+    stub_lerobot(monkeypatch, actor, fault)
+    with pytest.raises(error, match=diagnostic):
+        actor.load()
+
+
+@pytest.mark.parametrize(("actor_type", "folder"), [
+    ("lerobot_pi0", "pi0"),
+    ("lerobot_pi05", "pi05"),
+])
+def test_submission_selects_the_matching_snapshot_folder(actor_type, folder, tmp_path, monkeypatch):
+    cfg = load_config()
+    assert cfg.actor.type == "lerobot_pi05" and cfg.planner.disabled
+    cfg.actor.type = actor_type
+    monkeypatch.setenv("RC_WEIGHTS_DIR", str(tmp_path))
+    monkeypatch.setattr(dual_system, "load_config", lambda: cfg)
+    monkeypatch.setattr(dual_system, "DualSystemPolicy", lambda *, config: SimpleNamespace(load=lambda: None))
+    dual_system.DualSystemSubmissionPolicy().load()
+    assert cfg.actor.model_path == str(tmp_path / folder)
+    assert cfg.planner.model_path == str(tmp_path / "qwen")
 
 
 def test_actor_subclasses_cannot_replace_act():
