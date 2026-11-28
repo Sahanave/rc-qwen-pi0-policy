@@ -5,9 +5,22 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 from ..interfaces import ModelLoadConfig, register_actor
 from ..validation import validate_actor_inputs
 from .lerobot import LeRobotActor, _normalize_action_rows, _pil_to_chw_tensor
+
+
+def _select_medoid_chunk(candidates: list[list[list[float]]]) -> list[list[float]]:
+    """Return the sampled action chunk with smallest total L2 distance to all candidates."""
+    if len(candidates) <= 1:
+        return candidates[0]
+    arr = np.asarray(candidates, dtype=np.float64)
+    diffs = arr[:, None, :, :] - arr[None, :, :, :]
+    dists = np.linalg.norm(diffs.reshape(len(candidates), len(candidates), -1), axis=-1)
+    best_idx = int(np.argmin(dists.sum(axis=1)))
+    return candidates[best_idx]
 
 
 @register_actor("lerobot_pi05")
@@ -58,5 +71,12 @@ class Pi05Actor(LeRobotActor):
                 frame, expected_image_keys=list(camera_keys.values()), expected_state_dim=7,
                 preprocessed_batch=batch,
             )
-            actions = self.postprocess(self.policy.predict_action_chunk(batch))
-        return _normalize_action_rows(actions, self.config.chunk_size)
+            actions = self.postprocess(self.policy.predict_action_chunk(dict(batch)))
+            first = _normalize_action_rows(actions, self.config.chunk_size)
+            if self.config.num_action_samples <= 1:
+                return first
+            candidates = [first]
+            for _ in range(self.config.num_action_samples - 1):
+                sampled = self.postprocess(self.policy.predict_action_chunk(dict(batch)))
+                candidates.append(_normalize_action_rows(sampled, self.config.chunk_size))
+        return _select_medoid_chunk(candidates)
