@@ -13,6 +13,8 @@ from inference.pipeline import build_planner
 from inference.planners import qwen_vl
 from policy import dual_system
 
+PI05_CONFIG = Path(__file__).resolve().parents[1] / "configs" / "pipeline-pi05.yaml"
+
 
 class Stat:
     def __init__(self, value):
@@ -100,7 +102,7 @@ def test_registered_actor_load_act_and_legacy_alias(kind, tmp_path, monkeypatch)
                       dtype="bfloat16" if kind in ("lerobot_pi0", "lerobot_pi05") else "float32",
                       chunk_size=2, max_joint_delta=0.1)
     if kind == "lerobot_pi05":
-        cfg.camera_keys = load_config().actor.camera_keys
+        cfg.camera_keys = load_config(PI05_CONFIG).actor.camera_keys
         (tmp_path / "tokenizer").mkdir()
     actor = ACTOR_REGISTRY[kind](cfg)
     obs = {"proprio": {"joint_pos": HOME_Q, "gripper": 0.7}}
@@ -146,7 +148,7 @@ def test_actor_rejects_invalid_checkpoint(fault, diagnostic, tmp_path, monkeypat
     ("weights", RuntimeError, "Missing key in strict load"),
 ])
 def test_pi05_rejects_invalid_checkpoint(fault, error, diagnostic, tmp_path, monkeypatch):
-    cfg = load_config().actor
+    cfg = load_config(PI05_CONFIG).actor
     cfg.model_path, cfg.device = str(tmp_path), "cpu"
     actor = ACTOR_REGISTRY["lerobot_pi05"](cfg)
     (tmp_path / "model.safetensors").touch()
@@ -162,9 +164,8 @@ def test_pi05_rejects_invalid_checkpoint(fault, error, diagnostic, tmp_path, mon
     ("lerobot_pi05", "pi05"),
 ])
 def test_submission_selects_the_matching_snapshot_folder(actor_type, folder, tmp_path, monkeypatch):
-    cfg = load_config()
-    assert cfg.actor.type == "lerobot_pi05" and cfg.planner.disabled
-    cfg.actor.type = actor_type
+    cfg = load_config(PI05_CONFIG) if actor_type == "lerobot_pi05" else load_config()
+    assert cfg.actor.type == actor_type and cfg.planner.disabled
     monkeypatch.setenv("RC_WEIGHTS_DIR", str(tmp_path))
     monkeypatch.setattr(dual_system, "load_config", lambda: cfg)
     monkeypatch.setattr(dual_system, "DualSystemPolicy", lambda *, config: SimpleNamespace(load=lambda: None))

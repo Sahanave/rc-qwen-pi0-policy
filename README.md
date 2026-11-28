@@ -15,11 +15,14 @@ This repository contains the full inference pipeline; the judged runtime mounts 
 
 | Actor | `actor.type` in `configs/pipeline.yaml` | Weights folder | Hugging Face revision |
 | --- | --- | --- | --- |
-| π₀.₅ step 2,000 (default on this branch) | `lerobot_pi05` | `pi05/` | `08c0ab1ea8151d30c0045a68b1b7b3c88f6a9bca` |
-| π₀ (Submission 1) | `lerobot_pi0` | `pi0/` | `56f6d87016b380b3bbe654bb7c3e4521f1cf9fe5` |
+| π₀ (default; Submission 1) | `lerobot_pi0` | `pi0/` | `56f6d87016b380b3bbe654bb7c3e4521f1cf9fe5` |
+| π₀.₅ step 2,000 (opt-in) | `lerobot_pi05` | `pi05/` | `08c0ab1ea8151d30c0045a68b1b7b3c88f6a9bca` |
 
-Set `actor.type` and commit that config to select the actor for a new GitHub ref. The wrapper chooses the
-folder from the actor type, not the Hugging Face revision; changing only the revision will not switch models.
+For local π₀.₅ testing, set `RC_PIPELINE_CONFIG="$PWD/configs/pipeline-pi05.yaml"` before invoking self-test
+or starting the policy. For a judged submission, copy [the opt-in config](configs/pipeline-pi05.yaml) to
+`configs/pipeline.yaml` in a new commit and pin that GitHub ref with the matching model revision.
+The wrapper chooses the folder from the actor type; changing only the Hugging Face revision does not switch models.
+π₀.₅ is a SystemOne actor; the optional Qwen SystemTwo planner is unchanged.
 For the original π₀ code and weights pairing, use the exact [Submission 1 refs](#submission-1--fine-tuned-π-actor-only).
 
 ## Adding a new SystemOne (actor) or SystemTwo (planner)
@@ -63,7 +66,7 @@ python3 scripts/selftest.py --weights /path/to/downloaded-model-snapshot
 # In the participant bundle root, after starting the public engine per PRACTICE.md:
 runner/.venv/bin/python -m practice run --repo /path/to/rc-qwen-pi0-policy \
   --model https://huggingface.co/Sahana16/rc-qwen-pi0-weights \
-  --revision 08c0ab1ea8151d30c0045a68b1b7b3c88f6a9bca \
+  --revision 56f6d87016b380b3bbe654bb7c3e4521f1cf9fe5 \
   --tasks bolt_to_tray,bolt_and_nut_to_fixture --seeds 0-3 --judged
 ```
 
