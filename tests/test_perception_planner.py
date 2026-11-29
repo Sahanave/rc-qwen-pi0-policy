@@ -242,6 +242,20 @@ def test_both_bolt_ends_must_be_in_the_rotated_tray():
     assert not looks_placed(scene, "bolt_m30x100", "tray")
 
 
+def test_switching_to_an_already_seated_nut_does_not_mark_it_for_pickup(pipeline):
+    policy, stub, _ = pipeline
+    policy.load()
+    policy.act(observation(0))
+    policy.act(observation(8, gripper=0.1))
+
+    stub.scene = prediction(seated=True)
+    stub.scene["parts"]["nut_m30"]["centre"] = stub.scene["seats"]["hex_m30"]["centre"] + [0, 0, -0.0002]
+    policy.act(observation(16))
+    policy.act(observation(24))
+    assert policy._last_plan.current_step_index == 1
+    assert all(set(policy._last_plan.image_boxes[view]) == {"place"} for view in SIDE_VIEWS)
+
+
 def test_nut_first_holds_step_until_the_nut_is_below_the_chamfer(pipeline):
     policy, stub, _ = pipeline
     policy.load()
