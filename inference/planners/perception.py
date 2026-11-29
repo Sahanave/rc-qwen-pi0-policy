@@ -170,7 +170,8 @@ class PerceptionStageAPlanner(SystemTwo):
                 part_id, seat_id = steps[self._step_index]
 
             part = detected_part(scene, part_id)
-            pick = part_points(part_id, part) if part is not None and not self._saw_gripper_close else None
+            can_mark_pick = not gripper_closed and self._seated_frames == 0
+            pick = part_points(part_id, part) if part is not None and can_mark_pick else None
             place = place_points(seat_id, scene)
             for view in SIDE_VIEWS:
                 view_boxes = self._boxes.setdefault(view, {})

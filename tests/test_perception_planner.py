@@ -168,6 +168,24 @@ def test_tray_marks_freeze_and_unsupported_tasks_pass_through(pipeline):
     assert len(stub.raw) == 1
 
 
+def test_missing_pick_marks_recover_after_an_unsuccessful_grip(pipeline):
+    policy, stub, _ = pipeline
+    policy.load()
+    stub.scene = prediction(missing=True)
+    policy.act(observation(0))
+    initial = policy._last_plan.image_boxes
+    assert all(set(initial[view]) == {"place"} for view in SIDE_VIEWS)
+
+    stub.scene = prediction(moved=True)
+    policy.act(observation(8, gripper=0.1))
+    assert policy._last_plan.image_boxes == initial
+    policy.act(observation(16))
+    plan = policy._last_plan
+    assert plan.current_step_index == 0
+    assert all("pick" in plan.image_boxes[view] for view in SIDE_VIEWS)
+    assert all(plan.image_boxes[view]["place"] == initial[view]["place"] for view in SIDE_VIEWS)
+
+
 def test_nut_first_holds_step_until_the_nut_is_below_the_chamfer(pipeline):
     policy, stub, _ = pipeline
     policy.load()
