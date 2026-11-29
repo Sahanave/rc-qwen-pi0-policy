@@ -159,8 +159,10 @@ class UR12eTargetTracker(TargetTracker):
         delta = delta.copy()
         for joint, (lo, hi) in ((0, J1_LIMITS), (2, J3_LIMITS)):
             lo, hi = lo + JOINT_MARGIN, hi - JOINT_MARGIN
-            end = min(max(start[joint] + delta[joint], min(lo, start[joint])), max(hi, start[joint]))
-            delta[joint] = end - start[joint]
+            end = start[joint] + delta[joint]
+            bounded = min(max(end, min(lo, start[joint])), max(hi, start[joint]))
+            if bounded != end:
+                delta[joint] = bounded - start[joint]
 
         allowed = max(box_excess(start), 0.0) + 1e-9
         delta *= _largest_fraction(lambda s: box_excess(start + s * delta) <= allowed)

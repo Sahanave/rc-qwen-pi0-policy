@@ -98,3 +98,10 @@ def test_box_planes_are_the_published_values():
     np.testing.assert_allclose(SAFETY_BOX_MIN, [-0.50, -0.60, -0.20])
     np.testing.assert_allclose(SAFETY_BOX_MAX[:2], [0.95, 0.45])
     assert math.isinf(SAFETY_BOX_MAX[2])
+
+
+def test_unclipped_full_step_stays_exactly_at_the_step_limit():
+    tracker = UR12eTargetTracker()
+    tracker.target = [-2.9320280000000003, *HOME[1:]]
+    action, _ = tracker.apply_delta([0.05, 0, 0, 0, 0, 0], 0.5)
+    assert abs(action["values"][0]) <= 0.05
