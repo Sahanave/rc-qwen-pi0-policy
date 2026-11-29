@@ -12,7 +12,7 @@ import pytest
 from inference.config import load_config
 from inference.interfaces import HOME_Q, decode_jpeg_pil
 from inference.pipeline import DualSystemPolicy
-from inference.planners.perception import SIDE_VIEWS, WEIGHT_FILES, part_points, task_steps
+from inference.planners.perception import SIDE_VIEWS, WEIGHT_FILES, looks_placed, part_points, task_steps
 from inference.validation import InputValidationError
 
 
@@ -184,6 +184,62 @@ def test_missing_pick_marks_recover_after_an_unsuccessful_grip(pipeline):
     assert plan.current_step_index == 0
     assert all("pick" in plan.image_boxes[view] for view in SIDE_VIEWS)
     assert all(plan.image_boxes[view]["place"] == initial[view]["place"] for view in SIDE_VIEWS)
+
+
+def test_late_washer_detection_in_the_tray_does_not_create_pick_marks(pipeline):
+    policy, stub, _ = pipeline
+    policy.load()
+    args = dict(task=TRAY, instruction="Move the washer to the tray.")
+    washer = stub.scene["parts"]["washer_m33"]
+    washer["presence"] = 0.1
+    policy.act(observation(0, **args))
+    policy.act(observation(8, gripper=0.1, **args))
+
+    washer["presence"] = 0.9
+    washer["centre"] = stub.scene["seats"]["tray"]["centre"] + [0, 0, 0.0025]
+    policy.act(observation(16, **args))
+    assert all(set(policy._last_plan.image_boxes[view]) == {"place"} for view in SIDE_VIEWS)
+    policy.act(observation(24, **args))
+
+    washer["centre"] += [0.3, 0, 0]
+    policy.act(observation(32, **args))
+    assert len(stub.raw) == 4
+    assert all(set(policy._last_plan.image_boxes[view]) == {"place"} for view in SIDE_VIEWS)
+
+
+def test_late_nut_detection_in_the_final_fixture_seat_does_not_create_pick_marks(pipeline):
+    policy, stub, _ = pipeline
+    policy.load()
+    policy.act(observation(0))
+    policy.act(observation(8, gripper=0.1))
+
+    stub.scene = prediction(seated=True)
+    nut = stub.scene["parts"]["nut_m30"]
+    nut["presence"] = 0.1
+    policy.act(observation(16))
+    policy.act(observation(24))
+    assert policy._last_plan.current_step_index == 1
+    policy.act(observation(32, gripper=0.1))
+
+    nut["presence"] = 0.9
+    nut["centre"] = stub.scene["seats"]["hex_m30"]["centre"] + [0, 0, -0.0002]
+    policy.act(observation(40))
+    assert all(set(policy._last_plan.image_boxes[view]) == {"place"} for view in SIDE_VIEWS)
+
+
+def test_both_bolt_ends_must_be_in_the_rotated_tray():
+    scene = prediction()
+    x, y, z = scene["seats"]["tray"]["centre"]
+    scene["fixture"] = (0, 0, np.pi / 2)
+    bolt = {
+        "head": [x + 0.05, y, z + 0.027],
+        "tip": [x - 0.0595, y, z + 0.027],
+        "presence": 0.9,
+    }
+    scene["parts"]["bolt_m30x100"] = bolt
+    assert looks_placed(scene, "bolt_m30x100", "tray")
+    bolt["tip"][0] = x - 0.125
+    assert not looks_placed(scene, "bolt_m30x100", "tray")
 
 
 def test_nut_first_holds_step_until_the_nut_is_below_the_chamfer(pipeline):
