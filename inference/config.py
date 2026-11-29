@@ -53,12 +53,18 @@ class ActorConfig:
     action_mode: str | None = None
     max_joint_delta: float = 0.05
     camera_keys: dict[str, str] | None = None
+    omitted_camera_keys: tuple[str, ...] = ()
+    num_action_samples: int = 1
     device: str = "auto"
     action_format: ActionFormat | None = None
 
     def __post_init__(self) -> None:
-        if not 1 <= self.chunk_size <= 16:
-            raise ValueError(f"actor.chunk_size must be in 1..16 (schema v3), got {self.chunk_size}")
+        if isinstance(self.chunk_size, bool) or not isinstance(self.chunk_size, int) or not 1 <= self.chunk_size <= 16:
+            raise ValueError(f"actor.chunk_size must be an int in 1..16 (schema v3), got {self.chunk_size!r}")
+        if isinstance(self.num_denoising_steps, bool) or not isinstance(self.num_denoising_steps, int) or self.num_denoising_steps < 1:
+            raise ValueError(f"actor.num_denoising_steps must be an int >= 1, got {self.num_denoising_steps!r}")
+        if isinstance(self.num_action_samples, bool) or not isinstance(self.num_action_samples, int) or self.num_action_samples < 1:
+            raise ValueError(f"actor.num_action_samples must be an int >= 1, got {self.num_action_samples!r}")
         if self.action_mode not in (None, "abs_to_delta", "delta_direct"):
             raise ValueError(f"unsupported actor.action_mode: {self.action_mode!r}")
         if self.action_format not in (None, "absolute", "delta"):
@@ -117,6 +123,9 @@ def _merge_dataclass(cls: type, data: dict[str, Any] | None) -> Any:
             clean["views"] = tuple(clean["views"])
         if "goal_views" in clean and isinstance(clean["goal_views"], list):
             clean["goal_views"] = tuple(clean["goal_views"])
+    elif cls is ActorConfig:
+        if "omitted_camera_keys" in clean and isinstance(clean["omitted_camera_keys"], list):
+            clean["omitted_camera_keys"] = tuple(clean["omitted_camera_keys"])
     return cls(**clean)
 
 

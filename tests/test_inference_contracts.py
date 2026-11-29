@@ -265,3 +265,66 @@ def test_registered_planner_contract(kind, monkeypatch):
     assert isinstance(plan, PlanResult)
     assert plan.actor_instruction == ("pick up the bolt" if kind == "qwen_vl" else "move")
     assert planner.plan(observation, None) == plan
+
+
+def test_pi05_allows_explicitly_omitted_camera_key(tmp_path, monkeypatch):
+    cfg = load_config().actor
+    cfg.model_path, cfg.device = str(tmp_path), "cpu"
+    cfg.camera_keys = {
+        "left": "observation.images.base_0_rgb",
+        "wrist": "observation.images.left_wrist_0_rgb",
+    }
+    cfg.omitted_camera_keys = ("observation.images.right_wrist_0_rgb",)
+    actor = ACTOR_REGISTRY["lerobot_pi05"](cfg)
+    (tmp_path / "model.safetensors").touch()
+    (tmp_path / "tokenizer").mkdir()
+    stub_lerobot(monkeypatch, actor)
+    # Restore all 3 checkpoint features on the stubbed config so omission is exercised.
+    orig_from_pretrained = sys.modules["lerobot.configs.policies"].PreTrainedConfig.from_pretrained
+
+    def three_cam_checkpoint(path, *, local_files_only):
+        c = orig_from_pretrained(path, local_files_only=local_files_only)
+        c.image_features = {
+            "observation.images.base_0_rgb": None,
+            "observation.images.left_wrist_0_rgb": None,
+            "observation.images.right_wrist_0_rgb": None,
+        }
+        return c
+
+    sys.modules["lerobot.configs.policies"].PreTrainedConfig.from_pretrained = three_cam_checkpoint
+    actor.load()
+
+    bad = ActorConfig(
+        type="lerobot_pi05",
+        model_path=str(tmp_path),
+        device="cpu",
+        camera_keys=dict(cfg.camera_keys),
+        omitted_camera_keys=("observation.images.unknown",),
+    )
+    with pytest.raises(ValueError, match="camera_keys"):
+        ACTOR_REGISTRY["lerobot_pi05"](bad).load()
+
+
+def test_pi05_medoid_selection_picks_consensus_chunk():
+    from inference.actors.pi05 import _select_medoid_chunk
+
+    outlier = [[10.0] * 7] * 4
+    cluster_a = [[-0.01] * 7] * 4
+    cluster_center = [[0.0] * 7] * 4
+    cluster_b = [[0.01] * 7] * 4
+    cluster_c = [[0.0] * 7] * 4
+    chosen = _select_medoid_chunk([outlier, cluster_a, cluster_center, cluster_b, cluster_c])
+    assert chosen == cluster_center
+
+
+def test_actor_config_rejects_invalid_denoising_and_samples():
+    with pytest.raises(ValueError, match="num_denoising_steps"):
+        ActorConfig(num_denoising_steps=0)
+    with pytest.raises(ValueError, match="num_denoising_steps"):
+        ActorConfig(num_denoising_steps=3.0)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="num_action_samples"):
+        ActorConfig(num_action_samples=0)
+    with pytest.raises(ValueError, match="num_action_samples"):
+        ActorConfig(num_action_samples=4.0)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="num_action_samples"):
+        ActorConfig(num_action_samples=True)

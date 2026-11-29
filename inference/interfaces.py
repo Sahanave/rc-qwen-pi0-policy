@@ -230,12 +230,20 @@ class SystemOne(ABC):
 
     def _validate_camera_keys(self, image_features: Mapping[str, Any]) -> None:
         configured = self.config.camera_keys or {}
+        omitted_list = self.config.omitted_camera_keys or ()
+        omitted = set(omitted_list)
         expected = set(image_features)
-        if (not expected or set(configured.values()) != expected or len(configured) != len(expected)
+        mapped = set(configured.values())
+        if (not expected or not configured
+                or len(omitted) != len(omitted_list)
+                or not omitted <= expected
+                or bool(mapped & omitted)
+                or (mapped | omitted) != expected
+                or len(configured) != len(mapped)
                 or not configured.keys() <= {"left", "right", "wrist"}):
             raise ValueError(
                 "actor.camera_keys must map each checkpoint image feature exactly once: "
-                f"configured {configured!r}, checkpoint expects {sorted(expected)!r}"
+                f"configured {configured!r}, omitted {sorted(omitted)!r}, checkpoint expects {sorted(expected)!r}"
             )
 
     @staticmethod
