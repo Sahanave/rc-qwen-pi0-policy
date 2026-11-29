@@ -4,7 +4,6 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import sys
 from uuid import uuid4
 
 import modal
@@ -73,7 +72,7 @@ def record(archive, engine_ref, run_id, cases):
         output.mkdir(parents=True)
         metadata = dict(task=TASK, seed=SEED, git_sha=POLICY_REF, engine_sha=engine_ref, hf_sha=WEIGHTS_REF,
                         perception_sha=STAGE_A_REF, recording="new_attempt",
-                        projection="nominal_camera", room_option=room, chunk_size=chunk,
+                        projection="nominal_camera", renderer="osmesa", room_option=room, chunk_size=chunk,
                         num_denoising_steps=3, num_action_samples=samples, planner_disabled=True)
         code = """
 import json
@@ -105,7 +104,7 @@ if not checks.ok:
 finalize_submission_tree(submission)
 rehearsal.EpisodeFrames = EpisodeFrames
 rehearsal.run(Path(output), [metadata["seed"]], metadata, disable_planner=True, tasks=(metadata["task"],),
-              room=metadata["room_option"], renderer="egl", act_timeout=10, weights_subdir="pi05")
+              room=metadata["room_option"], renderer=metadata["renderer"], act_timeout=10, weights_subdir="pi05")
 """
         try:
             subprocess.run([py, "-c", code, str(output), json.dumps(metadata)], cwd=BASE, check=True)
