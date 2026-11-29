@@ -26,6 +26,8 @@ BOLT_DIMENSIONS = {"bolt_m16x50": (0.008, 0.014, 0.010), "bolt_m30x100": (0.015,
 FLAT_DIMENSIONS = {"nut_m30": (0.030, 0.0256), "washer_m33": (0.030, 0.005)}
 SEAT_RADII = {"bore_m16": 0.018, "hex_m30": 0.034}
 NUT_POCKET_DEPTH = 0.013
+TRAY_HALF_SIZE = (0.0475, 0.111)
+TRAY_WALL_HEIGHT = 0.018
 
 
 def task_steps(task_id: str, instruction: str) -> list[tuple[str, str]]:
@@ -80,18 +82,24 @@ def place_points(seat: str, scene: dict[str, Any]) -> np.ndarray:
     rotation = yaw_rotation(scene["fixture"][2])
     if seat == "tray":
         # Tray wall and floor bounds relative to the predicted inner floor centre.
-        local = np.array(list(product((-0.0515, 0.0475), (-0.115, 0.115), (0, 0.018))))
+        local = np.array(list(product((-0.0515, 0.0475), (-0.115, 0.115), (0, TRAY_WALL_HEIGHT))))
     else:
         radius = SEAT_RADII[seat]
         local = radius * np.column_stack((np.cos(CIRCLE), np.sin(CIRCLE), np.zeros_like(CIRCLE)))
     return local @ rotation.T + centre
 
 
-def looks_seated(scene: dict[str, Any], part_id: str, seat_id: str) -> bool:
+def looks_placed(scene: dict[str, Any], part_id: str, seat_id: str) -> bool:
     part = detected_part(scene, part_id)
     if part is None:
         return False
     centre = np.asarray(scene["seats"][seat_id]["centre"])
+    if seat_id == "tray":
+        anchors = [part["head"], part["tip"]] if part_id in BOLT_DIMENSIONS else [part["centre"]]
+        local = (np.asarray(anchors) - centre) @ yaw_rotation(scene["fixture"][2])
+        points = part_points(part_id, part)
+        return bool(points is not None and np.all(np.abs(local[:, :2]) <= TRAY_HALF_SIZE)
+                    and -0.010 <= points[:, 2].min() - centre[2] <= TRAY_WALL_HEIGHT)
     if part_id in BOLT_DIMENSIONS:
         head, tip = np.asarray(part["head"]), np.asarray(part["tip"])
         offset = head - centre
@@ -156,15 +164,18 @@ class PerceptionStageAPlanner(SystemTwo):
         gripper_closed = obs["proprio"]["gripper"] < 0.5
         self._saw_gripper_close |= gripper_closed
         more_steps = self._step_index + 1 < len(steps)
-        all_boxes = all(len(self._boxes.get(view, ())) == 2 for view in SIDE_VIEWS)
-        if more_steps or not all_boxes:
+        placed = self._seated_frames >= 2
+        required_marks = {"place"} if placed else {"pick", "place"}
+        have_marks = all(required_marks <= self._boxes.get(view, {}).keys() for view in SIDE_VIEWS)
+        if more_steps or not have_marks:
             scene = self.estimator.predict(obs)
             part_id, seat_id = steps[self._step_index]
-            # Require sustained placement evidence after a close/reopen, not just a gripper toggle.
-            seated = (more_steps and self._saw_gripper_close and not gripper_closed
-                      and looks_seated(scene, part_id, seat_id))
-            self._seated_frames = self._seated_frames + 1 if seated else 0
-            if self._seated_frames >= 2:
+            # Only advancing to another step requires observing a grip.
+            if not placed:
+                seated = (not gripper_closed and (self._saw_gripper_close or not more_steps)
+                          and looks_placed(scene, part_id, seat_id))
+                self._seated_frames = self._seated_frames + 1 if seated else 0
+            if more_steps and self._seated_frames >= 2:
                 self._step_index += 1
                 self._boxes = {}
                 self._saw_gripper_close = False
