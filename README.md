@@ -75,6 +75,33 @@ the actions are finite and within robot limits, and both tasks finish without ru
 timeouts. Inspect the scores and videos separately: a successful run does not mean the robot solved the task.
 Substitute the new weights revision in the practice command when testing a new export.
 
+## Testing Stage A as a box source
+
+Stage A is a separate perception model, not an actor or a planner. It takes the left and right
+images and six joint angles and estimates part and fixture poses. This CPU-only, no-training
+check does not change the policy or test how well π₀.₅ acts on the boxes.
+
+Use Python 3.11–3.13 with the simulator's pinned dependencies
+(`reality-check-practice/engine/pyproject.toml`) plus compatible versions of
+PyTorch, torchvision, timm, opencv-python-headless, and safetensors. Obtain the full
+[Stage A snapshot](https://huggingface.co/RA-1-618/reality-check-perception-stage-a/tree/95866cf0fd8c6adef40241ecb778b946db4736fe)
+at that revision, including its Python code and both weight files. Run from this repository:
+
+```sh
+OMP_NUM_THREADS=4 python scripts/eval_perception_stage_a.py \
+  --engine /path/to/Reality-Check-Hackathon/reality-check-practice/engine \
+  --snapshot /path/to/stage-a-snapshot --out /path/to/perception-eval-out
+```
+
+The script renders one reset frame from each public task for seeds 1000–1015 by default
+(`--seed-start`, `--seeds` change the range). It writes per-frame metrics and up to three
+left/right overlays. Position numbers include all present supported classes; the share within
+10/20 mm also requires presence ≥ 0.5 for parts. The fixture metric is XY at a fixed table height,
+and the tray metric is its floor centre. Boxes are clipped geometry projections, not visible-pixel
+annotations. Simulator-truth boxes use the true camera for each episode. Predicted boxes use either
+that same camera (diagnostic only) or the published nominal cell calibration (no episode truth).
+Misses score zero IoU and are excluded from box-centre error.
+
 ## Hugging Face weights expectations
 
 Use one **public, ungated** model repo, pinned to the full commit SHA for the actor selected above.
