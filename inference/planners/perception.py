@@ -37,7 +37,7 @@ def task_steps(task_id: str, instruction: str) -> list[tuple[str, str]]:
     if task_id == "bolt_and_nut_to_fixture":
         # The public task accepts either order; follow the instruction's first mentioned part.
         steps = [("bolt_m16x50", "bore_m16"), ("nut_m30", "hex_m30")]
-        first = re.search(r"\b(bolt|nut)\b", instruction, re.IGNORECASE)
+        first = re.search(r"\b(bolt|nut)s?\b", instruction, re.IGNORECASE)
         return steps[::-1] if first and first[1].lower() == "nut" else steps
     return []
 

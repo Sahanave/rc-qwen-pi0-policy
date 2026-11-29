@@ -12,7 +12,7 @@ import pytest
 from inference.config import load_config
 from inference.interfaces import HOME_Q, decode_jpeg_pil
 from inference.pipeline import DualSystemPolicy
-from inference.planners.perception import SIDE_VIEWS, WEIGHT_FILES
+from inference.planners.perception import SIDE_VIEWS, WEIGHT_FILES, task_steps
 from inference.validation import InputValidationError
 
 
@@ -191,13 +191,19 @@ def test_nut_first_holds_step_until_the_nut_is_below_the_chamfer(pipeline):
     assert policy._last_plan.current_step_index == 1
 
 
-def test_nut_first_instruction_and_missing_wrist_validation(pipeline):
+@pytest.mark.parametrize(("instruction", "expected"), [
+    ("Seat the nut in its hex pocket and the smaller bolt in its hole.", ("nut_m30", "hex_m30")),
+    ("Put the smaller of the two bolts in its matching hole, then the nut in its matching hex pocket.",
+     ("bolt_m16x50", "bore_m16")),
+])
+def test_fixture_order_follows_the_named_part(instruction, expected):
+    assert task_steps(FIXTURE, instruction)[0] == expected
+
+
+def test_missing_wrist_validation(pipeline):
     policy, _, _ = pipeline
     policy.load()
-    obs = observation(0, instruction="Seat the nut in its hex pocket and the smaller bolt in its hole.")
-    policy.act(obs)
-    assert policy._last_plan.plan[0] == {"part": "nut_m30", "seat": "hex_m30"}
-    obs = observation(8)
+    obs = observation(0)
     del obs["images"]["wrist"]
     with pytest.raises(InputValidationError, match="wrist"):
         policy.act(obs)
