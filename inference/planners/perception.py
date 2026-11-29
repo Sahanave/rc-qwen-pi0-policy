@@ -25,6 +25,7 @@ CIRCLE = np.linspace(0, 2 * np.pi, 16, endpoint=False)
 BOLT_DIMENSIONS = {"bolt_m16x50": (0.008, 0.014, 0.010), "bolt_m30x100": (0.015, 0.027, 0.019)}
 FLAT_DIMENSIONS = {"nut_m30": (0.030, 0.0256), "washer_m33": (0.030, 0.005)}
 SEAT_RADII = {"bore_m16": 0.018, "hex_m30": 0.034}
+NUT_POCKET_DEPTH = 0.013
 
 
 def task_steps(task_id: str, instruction: str) -> list[tuple[str, str]]:
@@ -99,7 +100,10 @@ def looks_seated(scene: dict[str, Any], part_id: str, seat_id: str) -> bool:
     offset = np.asarray(part["centre"]) - centre
     axis = np.asarray(part["axis"])
     flat = abs(axis[2]) > 0.85 * max(np.linalg.norm(axis), 1e-6)
-    return bool(flat and np.linalg.norm(offset[:2]) < 0.025 and abs(offset[2]) < 0.020)
+    # Stage A predicts the pocket mouth; a seated nut rests on the pocket floor.
+    seated_height = FLAT_DIMENSIONS[part_id][1] / 2 - NUT_POCKET_DEPTH
+    return bool(flat and np.linalg.norm(offset[:2]) < 0.012
+                and abs(offset[2] - seated_height) < 0.006)
 
 
 @register_planner("perception_stage_a")

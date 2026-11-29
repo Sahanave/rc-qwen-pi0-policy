@@ -168,6 +168,29 @@ def test_tray_marks_freeze_and_unsupported_tasks_pass_through(pipeline):
     assert len(stub.raw) == 1
 
 
+def test_nut_first_holds_step_until_the_nut_is_below_the_chamfer(pipeline):
+    policy, stub, _ = pipeline
+    policy.load()
+    args = dict(instruction="Seat the nut in its hex pocket, then insert the smaller bolt.")
+    policy.act(observation(0, **args))
+    original = policy._last_plan.image_boxes
+    policy.act(observation(8, gripper=0.1, **args))
+
+    mouth = stub.scene["seats"]["hex_m30"]["centre"]
+    nut = stub.scene["parts"]["nut_m30"]
+    nut["centre"] = mouth + [0.0, 0.0, 0.0128 - 0.004]
+    policy.act(observation(16, **args))
+    policy.act(observation(24, **args))
+    assert policy._last_plan.current_step_index == 0
+    assert policy._last_plan.image_boxes == original
+
+    nut["centre"] = mouth + [0.0, 0.0, 0.0128 - 0.013]
+    policy.act(observation(32, **args))
+    assert policy._last_plan.current_step_index == 0
+    policy.act(observation(40, **args))
+    assert policy._last_plan.current_step_index == 1
+
+
 def test_nut_first_instruction_and_missing_wrist_validation(pipeline):
     policy, _, _ = pipeline
     policy.load()
