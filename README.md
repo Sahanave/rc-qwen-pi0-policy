@@ -1,4 +1,4 @@
-# Reality Check Policy — π₀ and π₀.₅ Actors
+# Reality Check Policy — π₀, π₀.₅ and FLUX 3 Action Actors
 
 Submission policy repository for the Reality Check Hackathon (`schema_version: 3`, offline judged runtime `ghcr.io/lucasucal/rc-policy:v13`).
 
@@ -17,13 +17,20 @@ This repository contains the full inference pipeline; the judged runtime mounts 
 | --- | --- | --- | --- |
 | π₀ (default; Submission 1) | `lerobot_pi0` | `pi0/` | `56f6d87016b380b3bbe654bb7c3e4521f1cf9fe5` |
 | π₀.₅ step 2,000 (opt-in) | `lerobot_pi05` | `pi05/` | `08c0ab1ea8151d30c0045a68b1b7b3c88f6a9bca` |
+| FLUX 3 Action UR12e, step 500 (opt-in) | `flux_action` | `flux/` | Local Modal export only; not published |
 
 For local π₀.₅ testing, set `RC_PIPELINE_CONFIG="$PWD/configs/pipeline-pi05.yaml"` before invoking self-test
 or starting the policy. For a judged submission, copy [the opt-in config](configs/pipeline-pi05.yaml) to
 `configs/pipeline.yaml` in a new commit and pin that GitHub ref with the matching model revision.
 The wrapper chooses the folder from the actor type; changing only the Hugging Face revision does not switch models.
-π₀.₅ is a SystemOne actor; the optional Qwen SystemTwo planner is unchanged.
+π₀.₅ and FLUX are SystemOne actors; the optional Qwen SystemTwo planner is unchanged.
 For the original π₀ code and weights pairing, use the exact [Submission 1 refs](#submission-1--fine-tuned-π-actor-only).
+
+For local FLUX testing, set `RC_PIPELINE_CONFIG="$PWD/configs/pipeline-flux.yaml"` and mount the local
+weights layout below. The actor uses three denoising steps and executes the first eight actions from
+the trained 16-target horizon. The v13 runtime runs its BF16 backend with NATTEN `flex-fna`.
+The vendored BF16 inference source is from [Black Forest Labs FLUX Action](https://github.com/black-forest-labs/flux-action/tree/aea7863fbbbda1e282fa7bde2054e290bf09b3f8)
+under Apache-2.0; that does not license redistribution of model weights.
 
 ## Adding a new SystemOne (actor) or SystemTwo (planner)
 
@@ -49,7 +56,8 @@ dtype. Keep model-dependent imports inside the implementation so an unused model
    (rather than using the actor YAML dtype). Other implementations should choose and
    validate their own precision explicitly.
 3. Keep the [manifest entry point](manifest.json) intact. The wrapper uses `$RC_WEIGHTS_DIR/pi05`
-   for `lerobot_pi05`, `$RC_WEIGHTS_DIR/pi0` otherwise, and `$RC_WEIGHTS_DIR/qwen` for the planner,
+   for `lerobot_pi05`, `$RC_WEIGHTS_DIR/flux` for `flux_action`, `$RC_WEIGHTS_DIR/pi0` otherwise,
+   and `$RC_WEIGHTS_DIR/qwen` for the planner,
    regardless of YAML `model_path`.
    A replacement can use the existing role folder in a new snapshot or deliberately update
    [the wrapper](policy/dual_system.py) if it needs a different layout.
@@ -113,6 +121,7 @@ or guaranteed cache at inference time. Load by local path; write only to `/scrat
 | --- | --- |
 | `pi05/` | Native LeRobot π₀.₅ `config.json`, `model.safetensors`, both processor JSON recipes, their processor-step safetensors, and the local `tokenizer/` artifacts. The checkpoint uses seven-value observation/action features, absolute arm targets, and finite `q01`/`q99` statistics for state normalization and action inverse-normalization. |
 | `pi0/` | LeRobot `config.json`, `model.safetensors`, `policy_preprocessor.json` and `policy_postprocessor.json`, plus every referenced artifact. The current export includes `tokenizer/tokenizer.json`, `tokenizer/tokenizer_config.json` and the processor-step safetensors. Save finite, non-empty normalization statistics for `observation.state` and inverse-normalization statistics for `action` from training. This adapter validates 6 or 7 state values and 7 action values. |
+| `flux/` | FLUX step-500 BF16 export (`model.safetensors`, `config.json`, manifest and remaining export files), plus the pinned base encoder assets `video_vae.safetensors` and `text_encoder/`. The export's state/action quantiles are computed on training episodes only. |
 | `qwen/` | Required when SystemTwo uses Qwen: Transformers model config and all safetensor shards and their index, image processor and tokenizer configs, tokenizer vocabulary/assets, and the chat template used by the model. Qwen is not loaded in the default actor-only configuration. |
 | `paligemma_tokenizer/` and others | The current snapshot also ships the shared PaliGemma tokenizer; π₀ checks for `paligemma_tokenizer/` beside or inside its folder. Include any other tokenizer, base model, adapter or model assets the selected implementation loads, in their own directories. None may reference assets that have to be fetched at inference time. |
 

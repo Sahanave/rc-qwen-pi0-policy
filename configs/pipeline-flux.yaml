@@ -1,0 +1,17 @@
+planner:
+  type: qwen_vl
+  disabled: true
+
+actor:
+  type: flux_action
+  model_path: /weights/flux
+  chunk_size: 8
+  num_denoising_steps: 3
+  action_format: absolute
+  camera_keys:
+    left: images.left
+    wrist: images.wrist
+    right: images.right
+
+logging:
+  enabled: false

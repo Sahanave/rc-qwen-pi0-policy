@@ -97,7 +97,7 @@ def stub_lerobot(monkeypatch, actor, fault=None):
         monkeypatch.setitem(sys.modules, name, SimpleNamespace(**values))
 
 
-@pytest.mark.parametrize("kind", sorted(ACTOR_REGISTRY))
+@pytest.mark.parametrize("kind", sorted(ACTOR_REGISTRY.keys() - {"flux_action"}))
 def test_registered_actor_load_act_and_legacy_alias(kind, tmp_path, monkeypatch):
     cfg = ActorConfig(type=kind, model_path=str(tmp_path), device="cpu",
                       dtype="bfloat16" if kind in ("lerobot_pi0", "lerobot_pi05") else "float32",

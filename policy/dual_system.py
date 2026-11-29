@@ -25,7 +25,8 @@ class DualSystemSubmissionPolicy(Policy):
         weights_root = Path(os.environ.get("RC_WEIGHTS_DIR", "/weights"))
         cfg = load_config()
         cfg.planner.model_path = str(weights_root / "qwen")
-        cfg.actor.model_path = str(weights_root / ("pi05" if cfg.actor.type == "lerobot_pi05" else "pi0"))
+        actor_folder = {"lerobot_pi05": "pi05", "flux_action": "flux"}.get(cfg.actor.type, "pi0")
+        cfg.actor.model_path = str(weights_root / actor_folder)
         cfg.planner.min_replan_interval_chunks = 8
         cfg.planner.replan_every_chunks = 12
         cfg.logging.enabled = False
