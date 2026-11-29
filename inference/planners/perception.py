@@ -164,23 +164,26 @@ class PerceptionStageAPlanner(SystemTwo):
         gripper_closed = obs["proprio"]["gripper"] < 0.5
         self._saw_gripper_close |= gripper_closed
         more_steps = self._step_index + 1 < len(steps)
-        placed = self._seated_frames >= 2
-        required_marks = {"place"} if placed else {"pick", "place"}
+        required_marks = {"place"} if self._seated_frames >= 2 else {"pick", "place"}
         have_marks = all(required_marks <= self._boxes.get(view, {}).keys() for view in SIDE_VIEWS)
         if more_steps or not have_marks:
             scene = self.estimator.predict(obs)
             part_id, seat_id = steps[self._step_index]
-            # Only advancing to another step requires observing a grip.
-            if not placed:
-                seated = (not gripper_closed and (self._saw_gripper_close or not more_steps)
+            if more_steps:
+                seated = (not gripper_closed and self._saw_gripper_close
                           and looks_placed(scene, part_id, seat_id))
                 self._seated_frames = self._seated_frames + 1 if seated else 0
-            if more_steps and self._seated_frames >= 2:
-                self._step_index += 1
-                self._boxes = {}
-                self._saw_gripper_close = False
-                self._seated_frames = 0
-                part_id, seat_id = steps[self._step_index]
+                if self._seated_frames >= 2:
+                    self._step_index += 1
+                    self._boxes = {}
+                    self._saw_gripper_close = False
+                    self._seated_frames = 0
+                    part_id, seat_id = steps[self._step_index]
+
+            # Check the final target even on the frame that makes it active.
+            if self._step_index == len(steps) - 1 and self._seated_frames < 2:
+                seated = not gripper_closed and looks_placed(scene, part_id, seat_id)
+                self._seated_frames = self._seated_frames + 1 if seated else 0
 
             part = detected_part(scene, part_id)
             can_mark_pick = not gripper_closed and self._seated_frames == 0
