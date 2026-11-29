@@ -1,7 +1,34 @@
+import os
+import sys
+
 import numpy as np
 import pytest
 
-from scripts.eval_perception_stage_a import box_scores, projected_box, yaw_rotation
+from scripts.eval_perception_stage_a import box_scores, main, projected_box, yaw_rotation
+
+
+@pytest.mark.parametrize(("platform", "setting", "expected"), [
+    ("linux", None, "egl"),
+    ("linux", "osmesa", "osmesa"),
+    ("darwin", None, None),
+])
+def test_gl_backend_default(monkeypatch, tmp_path, platform, setting, expected):
+    monkeypatch.setattr(sys, "platform", platform)
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    monkeypatch.setattr(sys, "argv", [
+        "eval_perception_stage_a", "--snapshot", str(tmp_path), "--engine", str(tmp_path),
+        "--out", str(tmp_path),
+    ])
+    monkeypatch.setitem(sys.modules, "perception.coarse", None)
+    if setting is None:
+        monkeypatch.delenv("MUJOCO_GL", raising=False)
+    else:
+        monkeypatch.setenv("MUJOCO_GL", setting)
+
+    with pytest.raises(ModuleNotFoundError, match="perception.coarse"):
+        main()
+
+    assert os.environ.get("MUJOCO_GL") == expected
 
 
 def test_projects_from_mujoco_camera_axes_and_clips_to_frame():

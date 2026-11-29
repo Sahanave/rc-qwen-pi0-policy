@@ -210,7 +210,8 @@ def main():
     args = parser.parse_args()
     if args.seed_start < 0 or args.seeds < 1:
         parser.error("--seed-start must be nonnegative and --seeds must be positive")
-    os.environ.setdefault("MUJOCO_GL", "egl")
+    if sys.platform.startswith("linux"):
+        os.environ.setdefault("MUJOCO_GL", "egl")
     sys.path[:0] = [str(args.engine.resolve()), str(args.snapshot.resolve())]
     from perception.coarse import CoarseEstimator
     from perception.geometry import axis_frame
