@@ -61,8 +61,10 @@ def part_points(kind: str, part: dict[str, Any]) -> np.ndarray | None:
             return None
         shaft_radius, head_radius, head_height = BOLT_DIMENSIONS[kind]
         rim = ring(axis)
-        shoulder = head - axis / length * head_height
-        return np.concatenate((head + rim * head_radius, shoulder + rim * head_radius, tip + rim * shaft_radius))
+        half_head = axis / length * (head_height / 2)
+        return np.concatenate((head + half_head + rim * head_radius,
+                               head - half_head + rim * head_radius,
+                               tip + rim * shaft_radius))
 
     radius, thickness = FLAT_DIMENSIONS[kind]
     axis = np.asarray(part["axis"])

@@ -12,7 +12,7 @@ import pytest
 from inference.config import load_config
 from inference.interfaces import HOME_Q, decode_jpeg_pil
 from inference.pipeline import DualSystemPolicy
-from inference.planners.perception import SIDE_VIEWS, WEIGHT_FILES, task_steps
+from inference.planners.perception import SIDE_VIEWS, WEIGHT_FILES, part_points, task_steps
 from inference.validation import InputValidationError
 
 
@@ -225,6 +225,15 @@ def test_missing_wrist_validation(pipeline):
     del obs["images"]["wrist"]
     with pytest.raises(InputValidationError, match="wrist"):
         policy.act(obs)
+
+
+@pytest.mark.parametrize(("part_id", "half_head"), [("bolt_m16x50", 0.005), ("bolt_m30x100", 0.0095)])
+def test_bolt_pick_geometry_includes_the_full_head(part_id, half_head):
+    head = np.array([0.16, -0.12, 0.025])
+    axis = np.array([0.6, 0.8, 0.0])
+    tip = head - 0.05 * axis
+    axial_offsets = (part_points(part_id, {"head": head, "tip": tip}) - head) @ axis
+    assert np.unique(np.round(axial_offsets, 5)) == pytest.approx([-0.05, -half_head, half_head])
 
 
 def test_missing_snapshot_is_reported_before_importing_the_model(pipeline, tmp_path):
