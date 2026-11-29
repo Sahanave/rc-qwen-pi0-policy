@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from inference.actors import pi05
 from inference.config import ActorConfig, PipelineConfig, PlannerConfig, load_config
 from inference.interfaces import ACTOR_REGISTRY, HOME_Q, PLANNER_REGISTRY, PlanResult, SystemOne, SystemTwo
 from inference.pipeline import build_planner
@@ -172,6 +173,40 @@ def test_submission_selects_the_matching_snapshot_folder(actor_type, folder, tmp
     dual_system.DualSystemSubmissionPolicy().load()
     assert cfg.actor.model_path == str(tmp_path / folder)
     assert cfg.planner.model_path == str(tmp_path / "qwen")
+
+
+def test_pi05_applies_opt_in_inference_settings(tmp_path, monkeypatch):
+    cfg = load_config(PI05_CONFIG).actor
+    assert cfg.chunk_size == 8
+    assert cfg.num_denoising_steps == 3
+
+    cfg.model_path, cfg.device = str(tmp_path), "cpu"
+    actor = ACTOR_REGISTRY["lerobot_pi05"](cfg)
+    (tmp_path / "model.safetensors").touch()
+    (tmp_path / "tokenizer").mkdir()
+    stub_lerobot(monkeypatch, actor)
+    actor.load()
+    assert actor.policy.config.num_inference_steps == 3
+    assert actor.policy.config.chunk_size == 16
+
+    class ActionTensor(np.ndarray):
+        def detach(self):
+            return self
+
+        def to(self, **kwargs):
+            return self
+
+    predicted = np.array([[[*HOME_Q, i / 16] for i in range(16)]]).view(ActionTensor)
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(
+        Tensor=ActionTensor, tensor=np.array, float32=np.float32, inference_mode=nullcontext,
+    ))
+    monkeypatch.setattr(pi05, "validate_actor_inputs", lambda *args, **kwargs: {})
+    actor.preprocess = actor.postprocess = lambda value: value
+    actor.policy.predict_action_chunk = lambda batch: predicted
+
+    result = actor.act({"proprio": {"joint_pos": HOME_Q, "gripper": 0.0}}, "move")
+    assert result.raw_actions == predicted[0, :8].tolist()
+    assert len(result.actions) == 8
 
 
 def test_actor_subclasses_cannot_replace_act():
