@@ -75,18 +75,28 @@ def markers(prediction, table_z):
         yield pose["centre"], SEAT, "tray" if seat == "tray" else ""
 
 
-def draw_frame(images, points, cameras, label):
-    width, height = images["left"].size
-    top = 60
-    canvas = Image.new("RGB", (width * 3, height + top + 26), "#151c25")
-    draw = ImageDraw.Draw(canvas)
+def draw_heading(width, label):
+    heading = Image.new("RGB", (width, 60), "#151c25")
+    draw = ImageDraw.Draw(heading)
     title = ImageFont.load_default(size=18)
     text = ImageFont.load_default(size=15)
     draw.text((12, 6), label, fill="white", font=title)
     for x, word, color in ((12, "Part", PART), (100, "Fixture", FIXTURE), (200, "Seat / tray", SEAT)):
-        draw.text((x, 31), f"● {word}", fill=color, font=text)
-    draw.text((335, 31), "Stage A predictions • nominal camera projection (approximate)", fill="white",
+        draw.ellipse((x, 36, x + 8, 44), fill=color)
+        draw.text((x + 14, 31), word, fill=color, font=text)
+    draw.text((335, 31), "Stage A predictions | nominal camera projection (approximate)", fill="white",
               font=text)
+    return heading
+
+
+def draw_frame(images, points, cameras, label):
+    width, height = images["left"].size
+    heading = draw_heading(width * 3, label)
+    top = heading.height
+    canvas = Image.new("RGB", (width * 3, height + top + 26), "#151c25")
+    canvas.paste(heading)
+    draw = ImageDraw.Draw(canvas)
+    text = ImageFont.load_default(size=15)
     for i, view in enumerate(VIEWS):
         image = images[view]
         if view in cameras:
@@ -117,7 +127,7 @@ def encode(directory, output, fps):
         raise RuntimeError("Stage A checkpoint must include the enabled crop refiner")
     cell = json.loads(Path("/opt/rehearsal/engine/rc_engine/assets/cell/cell.json").read_text())
     cameras = nominal_cameras(cell)
-    label = f"Wave 0 π0.5 + Stage A overlay   |   {output.parent.name.replace('-', ' / ')}"
+    label = f"Wave 0 pi0.5 + Stage A overlay   |   {output.parent.name.replace('-', ' / ')}"
     points = None
     for index, frame_path in enumerate(sorted(directory.glob("*.json"))):
         frame = json.loads(frame_path.read_text())
