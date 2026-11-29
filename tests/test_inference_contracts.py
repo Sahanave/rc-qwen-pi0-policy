@@ -272,7 +272,7 @@ def test_registered_planner_contract(kind, monkeypatch):
 
 
 def test_pi05_allows_explicitly_omitted_camera_key(tmp_path, monkeypatch):
-    cfg = load_config().actor
+    cfg = load_config(PI05_CONFIG).actor
     cfg.model_path, cfg.device = str(tmp_path), "cpu"
     cfg.camera_keys = {
         "left": "observation.images.base_0_rgb",
