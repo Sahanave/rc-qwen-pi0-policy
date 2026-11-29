@@ -284,5 +284,11 @@ def test_pi05_medoid_selection_picks_consensus_chunk():
 def test_actor_config_rejects_invalid_denoising_and_samples():
     with pytest.raises(ValueError, match="num_denoising_steps"):
         ActorConfig(num_denoising_steps=0)
+    with pytest.raises(ValueError, match="num_denoising_steps"):
+        ActorConfig(num_denoising_steps=3.0)  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="num_action_samples"):
         ActorConfig(num_action_samples=0)
+    with pytest.raises(ValueError, match="num_action_samples"):
+        ActorConfig(num_action_samples=4.0)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="num_action_samples"):
+        ActorConfig(num_action_samples=True)
