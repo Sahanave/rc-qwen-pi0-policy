@@ -1,40 +1,17 @@
-# Dual-system inference configuration (Qwen VLM planner + pi0 actor)
-# Override path at runtime with RC_PIPELINE_CONFIG=/path/to/config.yaml
-
 planner:
-  type: qwen_vl                         # registry: qwen_vl | noop
-  disabled: true                       # pass the task instruction directly to pi0
-  model_path: Qwen/Qwen2.5-VL-3B-Instruct   # use /weights/qwen in offline judged runs
-  dtype: bfloat16                       # bfloat16 | float16 | float32
-  attn_implementation: sdpa             # required: no flash_attn in judged image (KSI-003)
-  prompt_file: configs/prompts/qwen_planner_v1.txt
-  use_goal_views: true                  # pass goal left/right views to disambiguate hidden tasks
-  views: [left, right, wrist]
-  goal_views: [left, right]
-  replan_every_chunks: 4                # call planner at step 0 and every N actor chunks
-  replan_on_gripper_change: true        # also replan if gripper crosses open/closed threshold
-  max_new_tokens: 256
-  temperature: 0.0
-  device: auto                          # auto | cuda | cpu
+  type: qwen_vl
+  disabled: true
 
 actor:
-  type: lerobot_pi0                     # registry: lerobot_pi0 | lerobot_smolvla | mock
-  model_path: lerobot/pi0_base          # use /weights/pi0 in offline judged runs
-  dtype: bfloat16                       # bfloat16 | float16 | float32
-  chunk_size: 16                        # schema v3 allows 1..16 actions per /act call
-  num_denoising_steps: 10               # pi0 flow-matching ODE steps (lower = faster)
-  action_mode: abs_to_delta             # abs_to_delta (LeRobot absolute joint targets -> deltas) | delta_direct
-  max_joint_delta: 0.05                 # UR12e safety clamp per 50 ms step (KSI-022)
+  type: lerobot_pi05
+  model_path: /weights/pi05
+  chunk_size: 8
+  num_denoising_steps: 3
+  action_format: absolute
   camera_keys:
     left: observation.images.base_0_rgb
     wrist: observation.images.left_wrist_0_rgb
     right: observation.images.right_wrist_0_rgb
-  device: auto                          # auto | cuda | cpu
 
 logging:
-  enabled: true                         # true on Modal / local dev; false in offline judged runs
-  run_id: qwen_pi0_dev
-  log_dir: /vol/logs                    # Modal Volume mount (or local path)
-  save_images: true                     # saves JPEGs under <log_dir>/<run_id>/frames/ and logs refs
-  sync_cuda_for_timing: true            # calls torch.cuda.synchronize() around model calls
-  act_budget_seconds: 90.0              # judged cumulative /act budget per repetition
+  enabled: false

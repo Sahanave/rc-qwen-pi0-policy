@@ -165,7 +165,7 @@ def test_pi05_rejects_invalid_checkpoint(fault, error, diagnostic, tmp_path, mon
     ("lerobot_pi05", "pi05"),
 ])
 def test_submission_selects_the_matching_snapshot_folder(actor_type, folder, tmp_path, monkeypatch):
-    cfg = load_config(PI05_CONFIG) if actor_type == "lerobot_pi05" else load_config()
+    cfg = load_config() if actor_type == "lerobot_pi05" else PipelineConfig(planner=PlannerConfig(disabled=True))
     assert cfg.actor.type == actor_type and cfg.planner.disabled
     monkeypatch.setenv("RC_WEIGHTS_DIR", str(tmp_path))
     monkeypatch.setattr(dual_system, "load_config", lambda: cfg)
@@ -175,8 +175,8 @@ def test_submission_selects_the_matching_snapshot_folder(actor_type, folder, tmp
     assert cfg.planner.model_path == str(tmp_path / "qwen")
 
 
-def test_pi05_applies_opt_in_inference_settings(tmp_path, monkeypatch):
-    cfg = load_config(PI05_CONFIG).actor
+def test_pi05_applies_submission_inference_settings(tmp_path, monkeypatch):
+    cfg = load_config().actor
     assert cfg.chunk_size == 8
     assert cfg.num_denoising_steps == 3
 
