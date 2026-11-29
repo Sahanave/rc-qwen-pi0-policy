@@ -1,0 +1,17 @@
+planner:
+  type: perception_stage_a
+  model_path: /weights/perception
+
+actor:
+  type: lerobot_pi05
+  model_path: /weights/pi05
+  chunk_size: 8
+  num_denoising_steps: 3
+  action_format: absolute
+  camera_keys:
+    left: observation.images.base_0_rgb
+    wrist: observation.images.left_wrist_0_rgb
+    right: observation.images.right_wrist_0_rgb
+
+logging:
+  enabled: false

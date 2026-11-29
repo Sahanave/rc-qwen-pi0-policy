@@ -36,6 +36,7 @@ JOINT_TARGET_LIMITS: tuple[float, ...] = (
     6.28319,
 )
 MAX_JOINT_DELTA = 0.05
+ImageBoxes = dict[str, dict[str, tuple[int, int, int, int]]]
 
 
 @dataclass
@@ -47,6 +48,7 @@ class PlanResult:
     current_step_status: str = "in_progress"
     raw_text: str = ""
     parse_error: str | None = None
+    image_boxes: ImageBoxes = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -56,6 +58,7 @@ class PlanResult:
             "current_step_status": self.current_step_status,
             "actor_instruction": self.actor_instruction,
             "parse_error": self.parse_error,
+            **({"image_boxes": self.image_boxes} if self.image_boxes else {}),
         }
 
 
@@ -167,10 +170,21 @@ def resolve_torch_dtype(dtype_name: str) -> Any:
 class SystemTwo(ABC):
     """Optional planner that turns a policy observation into an actor instruction."""
 
+    uses_prompt = True
+    runs_every_chunk = False
+
     def __init__(self, config: PlannerConfig, system_prompt: str) -> None:
         self.config = config
         self.system_prompt = system_prompt
         self._loaded = False
+
+    @property
+    def required_views(self) -> tuple[str, ...]:
+        return self.config.views
+
+    @property
+    def required_goal_views(self) -> tuple[str, ...]:
+        return self.config.goal_views if self.config.use_goal_views else ()
 
     def load(self) -> None:
         self._loaded = False

@@ -32,6 +32,7 @@ class PlannerConfig:
     device: str = "auto"
     min_replan_interval_chunks: int = 1
     disabled: bool = False
+    camera_calibration_path: str | None = None
 
     def resolve_prompt(self, base_dir: Path | None = None) -> str:
         if self.system_prompt:

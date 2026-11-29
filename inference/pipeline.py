@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Callable
 
 # Register built-in planners and actors on import.
 from . import actors as _actors  # noqa: F401
 from . import planners as _planners  # noqa: F401
+from .box_overlay import with_box_overlays
 from .config import PipelineConfig, load_config
 from .interfaces import ACTOR_REGISTRY, PLANNER_REGISTRY, PlanResult, SystemOne, SystemTwo
 from .telemetry import CallTimer, TelemetryLogger
@@ -28,8 +30,13 @@ def build_planner(config: PipelineConfig) -> SystemTwo:
         raise ValueError(
             f"unknown planner.type={config.planner.type!r}; available: {sorted(PLANNER_REGISTRY)}"
         )
-    prompt = config.planner.resolve_prompt(base_dir=config.base_dir)
-    return cls(config.planner, prompt)
+    planner_cfg = config.planner
+    prompt = planner_cfg.resolve_prompt(base_dir=config.base_dir) if cls.uses_prompt else ""
+    if planner_cfg.camera_calibration_path is not None:
+        planner_cfg = replace(
+            planner_cfg, camera_calibration_path=str(config.base_dir / planner_cfg.camera_calibration_path),
+        )
+    return cls(planner_cfg, prompt)
 
 
 def build_actor(config: PipelineConfig) -> SystemOne:
@@ -79,7 +86,7 @@ class DualSystemPolicy(_BasePolicy):
         self.telemetry.reset_episode(episode_id)
 
     def _should_replan(self, obs: dict[str, Any]) -> bool:
-        if self._last_plan is None or int(obs.get("step", 0)) == 0:
+        if self._last_plan is None or int(obs.get("step", 0)) == 0 or self.planner.runs_every_chunk:
             return True
         if self._chunks_since_plan < self.config.planner.min_replan_interval_chunks:
             return False
@@ -102,10 +109,12 @@ class DualSystemPolicy(_BasePolicy):
             self._reset_episode(episode_id)
 
         uses_planner_views = self.planner is not None and self.config.planner.type != "noop"
+        actor_views = tuple(self.config.actor.camera_keys or ())
+        planner_views = self.planner.required_views if uses_planner_views else ()
         obs_spec = validate_observation(
             obs,
-            required_views=self.config.planner.views if uses_planner_views else tuple(self.config.actor.camera_keys),
-            require_goal_views=self.config.planner.goal_views if uses_planner_views and self.config.planner.use_goal_views else (),
+            required_views=tuple(dict.fromkeys((*planner_views, *actor_views))),
+            require_goal_views=self.planner.required_goal_views if uses_planner_views else (),
         )
 
         t_act_start = time.perf_counter()
@@ -138,16 +147,13 @@ class DualSystemPolicy(_BasePolicy):
                 },
             )
 
-        if self.planner is None:
-            sub_instruction = obs["instruction"]
-        else:
-            assert self._last_plan is not None
-            sub_instruction = self._last_plan.actor_instruction
+        sub_instruction = self._last_plan.actor_instruction if self._last_plan is not None else obs["instruction"]
 
         a_timer = CallTimer(sync_cuda=sync_cuda)
         a_timer.start()
         a_timer.mark_inference_start()
-        actor_res = self.actor.act(obs, sub_instruction)
+        actor_obs = with_box_overlays(obs, self._last_plan.image_boxes) if self._last_plan is not None else obs
+        actor_res = self.actor.act(actor_obs, sub_instruction)
         a_timer.mark_inference_end()
         a_latency = a_timer.stop()
 
@@ -169,7 +175,7 @@ class DualSystemPolicy(_BasePolicy):
         self.telemetry.log_call(
             component="actor",
             model=self.config.actor.model_path,
-            obs=obs,
+            obs=actor_obs,
             sub_instruction=sub_instruction,
             outputs={
                 "chunk_len": len(actor_res.actions),

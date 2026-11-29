@@ -160,19 +160,21 @@ def test_pi05_rejects_invalid_checkpoint(fault, error, diagnostic, tmp_path, mon
         actor.load()
 
 
-@pytest.mark.parametrize(("actor_type", "folder"), [
-    ("lerobot_pi0", "pi0"),
-    ("lerobot_pi05", "pi05"),
+@pytest.mark.parametrize(("config", "actor_type", "folder", "planner_folder", "disabled"), [
+    (None, "lerobot_pi0", "pi0", "qwen", True),
+    (PI05_CONFIG, "lerobot_pi05", "pi05", "qwen", True),
+    (PI05_CONFIG.with_name("pipeline-pi05-perception.yaml"), "lerobot_pi05", "pi05", "perception", False),
 ])
-def test_submission_selects_the_matching_snapshot_folder(actor_type, folder, tmp_path, monkeypatch):
-    cfg = load_config(PI05_CONFIG) if actor_type == "lerobot_pi05" else load_config()
-    assert cfg.actor.type == actor_type and cfg.planner.disabled
+def test_submission_selects_the_matching_snapshot_folder(config, actor_type, folder, planner_folder, disabled,
+                                                         tmp_path, monkeypatch):
+    cfg = load_config(config)
+    assert cfg.actor.type == actor_type and cfg.planner.disabled is disabled
     monkeypatch.setenv("RC_WEIGHTS_DIR", str(tmp_path))
     monkeypatch.setattr(dual_system, "load_config", lambda: cfg)
     monkeypatch.setattr(dual_system, "DualSystemPolicy", lambda *, config: SimpleNamespace(load=lambda: None))
     dual_system.DualSystemSubmissionPolicy().load()
     assert cfg.actor.model_path == str(tmp_path / folder)
-    assert cfg.planner.model_path == str(tmp_path / "qwen")
+    assert cfg.planner.model_path == str(tmp_path / planner_folder)
 
 
 def test_pi05_applies_opt_in_inference_settings(tmp_path, monkeypatch):
@@ -225,6 +227,8 @@ def test_registered_planner_contract(kind, monkeypatch):
     assert isinstance(planner, SystemTwo)
     with pytest.raises(RuntimeError, match="load"):
         planner.act({"instruction": "move"})
+    if kind == "perception_stage_a":
+        monkeypatch.setattr(planner, "_load", lambda model: None)
     if kind == "qwen_vl":
         class Batch(dict):
             def to(self, device):

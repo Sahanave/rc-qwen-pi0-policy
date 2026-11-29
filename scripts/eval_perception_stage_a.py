@@ -10,15 +10,15 @@ from time import perf_counter
 
 import numpy as np
 
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from inference.box_overlay import camera_from_xyaxes, projected_box, yaw_rotation
+
 
 TASKS = ("bolt_to_tray", "bolt_and_nut_to_fixture")
 VIEWS = ("left", "right")
 PRESENCE = 0.5
-
-
-def yaw_rotation(yaw):
-    c, s = np.cos(yaw), np.sin(yaw)
-    return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
 
 
 def part_rotation(kind, prediction, axis_frame):
@@ -41,21 +41,6 @@ def mesh_in_body(model, data, geom_name, body_position, body_rotation):
     vertices = model.mesh_vert[start:start + count]
     geom_rotation = data.geom_xmat[geom].reshape(3, 3)
     return (vertices @ geom_rotation.T + data.geom_xpos[geom] - body_position) @ body_rotation
-
-
-def projected_box(points, camera, image_hw):
-    position, rotation, fovy = camera
-    height, width = image_hw
-    camera_points = (points - position) @ rotation
-    depth = -camera_points[:, 2]
-    if not np.isfinite(camera_points).all() or (depth <= 0).any():
-        return None
-    focal = height / (2 * np.tan(np.deg2rad(fovy) / 2))
-    pixels = camera_points[:, :2] * [focal, -focal] / depth[:, None]
-    pixels += [(width - 1) / 2, (height - 1) / 2]
-    lo = np.maximum(pixels.min(axis=0), [0, 0])
-    hi = np.minimum(pixels.max(axis=0), [width - 1, height - 1])
-    return np.r_[lo, hi] if (hi > lo).all() else None
 
 
 def box_scores(truth, prediction):
@@ -110,13 +95,10 @@ def object_geometry(env, prediction, fixture_spec, axis_frame):
 
 def measure_frame(env, prediction, images, cell, fixture_spec, axis_frame):
     rows, boxes = [], {name: [] for name in VIEWS}
-    nominal_cameras = {}
-    for name, (pos, axes, fovy) in cell.side_cameras().items():
-        x, y = np.asarray(axes, dtype=float).reshape(2, 3)
-        x /= np.linalg.norm(x)
-        y -= (x @ y) * x
-        y /= np.linalg.norm(y)
-        nominal_cameras[name] = (pos, np.column_stack((x, y, np.cross(x, y))), fovy)
+    nominal_cameras = {
+        name: camera_from_xyaxes(pos, axes, fovy)
+        for name, (pos, axes, fovy) in cell.side_cameras().items()
+    }
     parts = prediction["parts"]
     seen = set()
     for kind, pos, estimated, mesh, rot, estimated_rot, endpoint_mm in object_geometry(

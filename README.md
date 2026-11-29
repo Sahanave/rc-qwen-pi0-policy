@@ -9,7 +9,7 @@ The submission disables the Qwen planner by default and passes the task instruct
 This repository contains the full inference pipeline; the judged runtime mounts the separate weights snapshot.
 
 - **SystemOne** (`inference/interfaces.py`) loads the actor and converts raw model rows to schema-v3 joint deltas with UR12e joint and tool speed limits. Both LeRobot actors use the checkpoint's precision and an explicit left/right/wrist camera map.
-- **SystemTwo** (`inference/interfaces.py`) is the optional planner; Qwen loads from the local snapshot and its `act()` returns the instruction for SystemOne.
+- **SystemTwo** (`inference/interfaces.py`) is the optional planner: Qwen supplies an instruction, or Stage A marks the actor's side-camera images.
 
 ## Choosing the actor
 
@@ -22,7 +22,7 @@ For local π₀.₅ testing, set `RC_PIPELINE_CONFIG="$PWD/configs/pipeline-pi05
 or starting the policy. For a judged submission, copy [the opt-in config](configs/pipeline-pi05.yaml) to
 `configs/pipeline.yaml` in a new commit and pin that GitHub ref with the matching model revision.
 The wrapper chooses the folder from the actor type; changing only the Hugging Face revision does not switch models.
-π₀.₅ is a SystemOne actor; the optional Qwen SystemTwo planner is unchanged.
+π₀.₅ is a SystemOne actor; both default configs still disable SystemTwo.
 For the original π₀ code and weights pairing, use the exact [Submission 1 refs](#submission-1--fine-tuned-π-actor-only).
 
 ## Adding a new SystemOne (actor) or SystemTwo (planner)
@@ -49,8 +49,8 @@ dtype. Keep model-dependent imports inside the implementation so an unused model
    (rather than using the actor YAML dtype). Other implementations should choose and
    validate their own precision explicitly.
 3. Keep the [manifest entry point](manifest.json) intact. The wrapper uses `$RC_WEIGHTS_DIR/pi05`
-   for `lerobot_pi05`, `$RC_WEIGHTS_DIR/pi0` otherwise, and `$RC_WEIGHTS_DIR/qwen` for the planner,
-   regardless of YAML `model_path`.
+   for `lerobot_pi05`, `$RC_WEIGHTS_DIR/pi0` otherwise, and `$RC_WEIGHTS_DIR/qwen` or
+   `$RC_WEIGHTS_DIR/perception` for the selected planner, regardless of YAML `model_path`.
    A replacement can use the existing role folder in a new snapshot or deliberately update
    [the wrapper](policy/dual_system.py) if it needs a different layout.
 4. Add contract coverage using local or stubbed model loads. Run the tests and self-test; expect
@@ -77,8 +77,8 @@ Substitute the new weights revision in the practice command when testing a new e
 
 ## Testing Stage A as a box source
 
-Stage A is a separate perception model, not an actor or a planner. It takes the left and right
-images and six joint angles and estimates part and fixture poses. This CPU-only, no-training
+Stage A estimates part and fixture poses from the left and right images and six joint angles.
+This standalone CPU-only, no-training
 check does not change the policy or test how well π₀.₅ acts on the boxes.
 
 Use Python 3.11–3.13 with the simulator's pinned dependencies
@@ -102,6 +102,33 @@ annotations. Simulator-truth boxes use the true camera for each episode. Predict
 that same camera (diagnostic only) or the published nominal cell calibration (no episode truth).
 Misses score zero IoU and are excluded from box-centre error.
 
+## Opt in to the Stage A planner
+
+Use `RC_PIPELINE_CONFIG="$PWD/configs/pipeline-pi05-perception.yaml"` for local testing, or copy
+[the config](configs/pipeline-pi05-perception.yaml) to `configs/pipeline.yaml` for judging.
+It selects `planner.type: perception_stage_a` and keeps the π₀.₅ settings from the actor-only config.
+No Qwen weights or goal images are needed by this planner.
+
+Copy `perception/`'s two JSON files and two safetensors from the pinned
+[Stage A snapshot](https://huggingface.co/RA-1-618/reality-check-perception-stage-a/tree/95866cf0fd8c6adef40241ecb778b946db4736fe)
+into the **same weights snapshot** as `pi05/`. Preserve the model's MIT copyright notice and
+torchvision notice with those assets. The inference source and notices are vendored from
+that revision under [`inference/planners/_stage_a/`](inference/planners/_stage_a/). Nothing downloads
+at inference time; locally install compatible PyTorch, torchvision, timm, OpenCV and safetensors.
+
+The actor gets the original instruction and proprioception, with green **1** around the pick
+and blue **2** around the tray or active fixture seat. Marks are fixed on the left and right
+views for each part; the wrist is untouched. Missing detections can leave a box blank.
+On the two-part public fixture task, the planner switches targets after a grip/release cycle
+and two chunk observations consistent with seating the first part. This is a heuristic, not a
+simulator success signal. Unsupported tasks receive the original, unmarked observation.
+
+Projection defaults to the [provisional practice calibration](configs/perception-cameras.yaml).
+Side-camera jitter and real-cell calibration differences can move the boxes off target. To
+override it, set `planner.camera_calibration_path` to an absolute file path or a path relative to
+the repository root (to the config directory for a standalone config). Match the example's
+`cameras.left/right` fields and use camera positions in UR `base_link` with vertical FOV in degrees.
+
 ## Hugging Face weights expectations
 
 Use one **public, ungated** model repo, pinned to the full commit SHA for the actor selected above.
@@ -114,6 +141,7 @@ or guaranteed cache at inference time. Load by local path; write only to `/scrat
 | `pi05/` | Native LeRobot π₀.₅ `config.json`, `model.safetensors`, both processor JSON recipes, their processor-step safetensors, and the local `tokenizer/` artifacts. The checkpoint uses seven-value observation/action features, absolute arm targets, and finite `q01`/`q99` statistics for state normalization and action inverse-normalization. |
 | `pi0/` | LeRobot `config.json`, `model.safetensors`, `policy_preprocessor.json` and `policy_postprocessor.json`, plus every referenced artifact. The current export includes `tokenizer/tokenizer.json`, `tokenizer/tokenizer_config.json` and the processor-step safetensors. Save finite, non-empty normalization statistics for `observation.state` and inverse-normalization statistics for `action` from training. This adapter validates 6 or 7 state values and 7 action values. |
 | `qwen/` | Required when SystemTwo uses Qwen: Transformers model config and all safetensor shards and their index, image processor and tokenizer configs, tokenizer vocabulary/assets, and the chat template used by the model. Qwen is not loaded in the default actor-only configuration. |
+| `perception/` | Required for the opt-in Stage A planner: `stage-a.json`, `stage-a.safetensors`, `side-crop.json`, and `side-crop.safetensors`, plus the upstream notices. |
 | `paligemma_tokenizer/` and others | The current snapshot also ships the shared PaliGemma tokenizer; π₀ checks for `paligemma_tokenizer/` beside or inside its folder. Include any other tokenizer, base model, adapter or model assets the selected implementation loads, in their own directories. None may reference assets that have to be fetched at inference time. |
 
 Keep published snapshots within the [100 GiB limit](https://github.com/Ice-Citron/Reality-Check-Hackathon/blob/sahana-branch/reality-check-practice/contestants/SUBMIT.md#your-model). Ship the model files directly, not archives or native binaries, and never put weights in GitHub.
