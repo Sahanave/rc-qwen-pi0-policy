@@ -114,7 +114,8 @@ Copy `perception/`'s two JSON files and two safetensors from the pinned
 into the **same weights snapshot** as `pi05/`. Preserve the model's MIT copyright notice and
 torchvision notice with those assets. The inference source and notices are vendored from
 that revision under [`inference/planners/_stage_a/`](inference/planners/_stage_a/). Nothing downloads
-at inference time; locally install compatible PyTorch, torchvision, timm, OpenCV and safetensors.
+at inference time; use Python 3.11 or newer locally with compatible PyTorch, torchvision, timm,
+OpenCV and safetensors.
 
 The actor gets the original instruction and proprioception, with green **1** around the pick
 and blue **2** around the tray or active fixture seat. Marks are fixed on the left and right
@@ -128,6 +129,7 @@ Side-camera jitter and real-cell calibration differences can move the boxes off 
 override it, set `planner.camera_calibration_path` to an absolute file path or a path relative to
 the repository root (to the config directory for a standalone config). Match the example's
 `cameras.left/right` fields and use camera positions in UR `base_link` with vertical FOV in degrees.
+This changes the box projection, not Stage A's bundled crop-refiner calibration.
 
 ## Hugging Face weights expectations
 

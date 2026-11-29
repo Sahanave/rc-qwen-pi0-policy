@@ -28,12 +28,12 @@ SEAT_RADII = {"bore_m16": 0.018, "hex_m30": 0.034}
 
 
 def task_steps(task_id: str, instruction: str) -> list[tuple[str, str]]:
-    if task_id in ("bolt_to_tray", "1"):
+    if task_id == "bolt_to_tray":
         match = re.search(r"\b(bolt|washer)\b", instruction, re.IGNORECASE)
         if match:
             part = {"bolt": "bolt_m30x100", "washer": "washer_m33"}[match[1].lower()]
             return [(part, "tray")]
-    if task_id in ("bolt_and_nut_to_fixture", "2"):
+    if task_id == "bolt_and_nut_to_fixture":
         # The public task accepts either order; follow the instruction's first mentioned part.
         steps = [("bolt_m16x50", "bore_m16"), ("nut_m30", "hex_m30")]
         first = re.search(r"\b(bolt|nut)\b", instruction, re.IGNORECASE)

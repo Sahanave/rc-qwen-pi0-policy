@@ -162,7 +162,7 @@ def test_tray_marks_freeze_and_unsupported_tasks_pass_through(pipeline):
     policy.act(observation(8, gripper=0.2, **args))
     assert len(stub.raw) == 1 and policy._last_plan.image_boxes == boxes
 
-    unknown = observation(0, episode="e2", task="unrecognized")
+    unknown = observation(0, episode="e2", task="1", instruction="Move the bolt to the tray.")
     policy.act(unknown)
     assert captured[-1] == (unknown, unknown["instruction"])
     assert len(stub.raw) == 1
